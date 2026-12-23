@@ -509,48 +509,62 @@ impl SoundCloudClient {
         Err("Could not discover SoundCloud client_id from web assets".into())
     }
 
+    fn with_client_id(url: &str, cid: &str) -> String {
+        if let Some(pos) = url.find("client_id=") {
+            let prefix = &url[..pos];
+            let rest = &url[pos + "client_id=".len()..];
+            let suffix = rest.find('&').map(|i| &rest[i..]).unwrap_or("");
+            return format!("{prefix}client_id={cid}{suffix}");
+        }
+        let sep = if url.contains('?') { '&' } else { '?' };
+        format!("{url}{sep}client_id={cid}")
+    }
+
     fn get_json_str(&mut self, url: &str, use_auth: bool) -> Result<String, String> {
         let cid = self.ensure_client_id()?;
-        let sep = if url.contains('?') { '&' } else { '?' };
-        let full_url = if url.contains("client_id=") {
-            url.to_string()
-        } else {
-            format!("{url}{sep}client_id={cid}")
-        };
+        let full_url = Self::with_client_id(url, &cid);
 
-        let mut req = self.http.get(&full_url).header(USER_AGENT, UA);
-        if use_auth {
-            if let Some(tok) = &self.oauth_token {
-                let clean = tok.trim();
-                if !clean.is_empty() {
-                    req = req.header(AUTHORIZATION, format!("OAuth {clean}"));
+        let build_req = |client: &Client, target: &str, oauth: Option<&str>| {
+            let mut req = client.get(target).header(USER_AGENT, UA);
+            if use_auth {
+                if let Some(tok) = oauth {
+                    let clean = tok.trim();
+                    if !clean.is_empty() {
+                        req = req.header(AUTHORIZATION, format!("OAuth {clean}"));
+                    }
                 }
             }
-        }
+            req
+        };
 
-        let resp = req
+        let resp = build_req(&self.http, &full_url, self.oauth_token.as_deref())
             .send()
             .map_err(|e| format!("Network error: {e}"))?;
         let status = resp.status();
 
         if status.as_u16() == 401 || status.as_u16() == 403 {
-            // Try refreshing client_id once if unauthenticated, or report auth failure
-            if !use_auth || self.oauth_token.is_none() {
-                let new_cid = self.refresh_client_id()?;
-                let retry_url = format!("{url}{sep}client_id={new_cid}");
-                let retry = self
-                    .http
-                    .get(&retry_url)
-                    .header(USER_AGENT, UA)
+            // Refresh public client_id once and retry (even for authenticated calls if client_id rotated)
+            if let Ok(new_cid) = self.refresh_client_id() {
+                let retry_url = Self::with_client_id(url, &new_cid);
+                let retry = build_req(&self.http, &retry_url, self.oauth_token.as_deref())
                     .send()
                     .map_err(|e| format!("Network error on retry: {e}"))?;
-                if !retry.status().is_success() {
+                if retry.status().is_success() {
+                    return retry.text().map_err(|e| e.to_string());
+                }
+                if !use_auth || self.oauth_token.is_none() {
                     return Err(format!("SoundCloud API error {}", retry.status()));
                 }
-                return retry.text().map_err(|e| e.to_string());
+                return Err(format!(
+                    "SoundCloud session expired ({}). Please sign in again.",
+                    retry.status()
+                ));
+            }
+            if !use_auth || self.oauth_token.is_none() {
+                return Err(format!("SoundCloud API error {status}"));
             }
             return Err(format!(
-                "Ошибка авторизации ({status}). Проверь oauth_token или войди заново."
+                "SoundCloud session expired ({status}). Please sign in again."
             ));
         }
 

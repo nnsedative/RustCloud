@@ -131,6 +131,14 @@ fn default_auto_update_mode() -> String {
     "auto".into()
 }
 
+fn default_crossfade_secs() -> f32 {
+    4.0
+}
+
+fn default_crossfade_curve() -> String {
+    "equal_power".into()
+}
+
 fn default_progress_style() -> String {
     "pill".into()
 }
@@ -187,6 +195,14 @@ pub struct UiSettings {
     pub update_repo: String,
     #[serde(default = "default_auto_update_mode")]
     pub auto_update_mode: String, // "auto" | "notify" | "off"
+    #[serde(default = "default_true")]
+    pub crossfade_enabled: bool,
+    #[serde(default = "default_crossfade_secs")]
+    pub crossfade_secs: f32, // 1.0 ..= 12.0
+    #[serde(default = "default_true")]
+    pub crossfade_on_skip: bool,
+    #[serde(default = "default_crossfade_curve")]
+    pub crossfade_curve: String, // "equal_power" | "linear"
 }
 
 impl Default for UiSettings {
@@ -224,6 +240,10 @@ impl Default for UiSettings {
             discord_client_id: default_discord_client_id(),
             update_repo: default_update_repo(),
             auto_update_mode: default_auto_update_mode(),
+            crossfade_enabled: true,
+            crossfade_secs: default_crossfade_secs(),
+            crossfade_on_skip: true,
+            crossfade_curve: default_crossfade_curve(),
         }
     }
 }
@@ -309,7 +329,13 @@ impl AppConfig {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(&path, json);
+            let tmp = path.with_extension("json.tmp");
+            if fs::write(&tmp, &json).is_ok() {
+                if fs::rename(&tmp, &path).is_err() {
+                    let _ = fs::write(&path, &json);
+                    let _ = fs::remove_file(&tmp);
+                }
+            }
         }
     }
 }
@@ -349,5 +375,9 @@ mod tests {
         assert!(!parsed.discord_hide_paused);
         assert_eq!(parsed.discord_client_id, "802958833214423081");
         assert_eq!(parsed.auto_update_mode, "auto");
+        assert!(parsed.crossfade_enabled);
+        assert_eq!(parsed.crossfade_secs, 4.0);
+        assert!(parsed.crossfade_on_skip);
+        assert_eq!(parsed.crossfade_curve, "equal_power");
     }
 }

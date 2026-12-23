@@ -21,12 +21,41 @@ use symphonia::core::probe::Hint;
 
 pub const SPECTRUM_BARS: usize = 20;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrossfadeCurve {
+    EqualPower,
+    Linear,
+}
+
+impl CrossfadeCurve {
+    pub fn from_str(s: &str) -> Self {
+        if s.eq_ignore_ascii_case("linear") {
+            Self::Linear
+        } else {
+            Self::EqualPower
+        }
+    }
+
+    #[inline]
+    pub fn gains(self, t: f32) -> (f32, f32) {
+        let p = t.clamp(0.0, 1.0);
+        match self {
+            Self::EqualPower => {
+                let ang = p * std::f32::consts::FRAC_PI_2;
+                (ang.cos(), ang.sin())
+            }
+            Self::Linear => (1.0 - p, p),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum AudioCommand {
     LoadAndPlay {
         track_id: u64,
         resolved: ResolvedAudio,
         expected_duration_secs: f32,
+        fade_secs: f32,
     },
     Pause,
     Resume,
@@ -35,6 +64,11 @@ pub enum AudioCommand {
     SeekSecs(f32),
     SetVolume(f32),
     UpdateEq(EqSettings),
+    ConfigureCrossfade {
+        enabled: bool,
+        secs: f32,
+        curve: String,
+    },
     SetOutputDevice(Option<String>),
 }
 
@@ -46,6 +80,7 @@ pub struct AudioState {
     pub position_secs: f32,
     pub duration_secs: f32,
     pub finished_track_id: Option<u64>,
+    pub crossfade_next_track_id: Option<u64>,
     pub error: Option<String>,
     pub spectrum: [f32; SPECTRUM_BARS],
     pub active_device: String,
@@ -60,6 +95,7 @@ impl Default for AudioState {
             position_secs: 0.0,
             duration_secs: 0.0,
             finished_track_id: None,
+            crossfade_next_track_id: None,
             error: None,
             spectrum: [0.0; SPECTRUM_BARS],
             active_device: String::new(),
@@ -100,6 +136,14 @@ pub fn perceptual_volume_gain(slider: f32) -> f32 {
     }
 }
 
+struct FadeOutDeck {
+    samples: Vec<i16>,
+    cursor: usize,
+    fade_pos_frames: usize,
+    fade_total_frames: usize,
+    curve: CrossfadeCurve,
+}
+
 struct SharedBuffer {
     /// Interleaved stereo i16 PCM samples at output device sample rate (-50% RAM vs f32)
     samples: Vec<i16>,
@@ -117,6 +161,14 @@ struct SharedBuffer {
     filters_l: Vec<DirectForm2Transposed<f32>>,
     filters_r: Vec<DirectForm2Transposed<f32>>,
     spectrum: [f32; SPECTRUM_BARS],
+    active_gen: u64,
+    crossfade_enabled: bool,
+    crossfade_secs: f32,
+    crossfade_curve: CrossfadeCurve,
+    crossfade_triggered: bool,
+    outgoing: Option<FadeOutDeck>,
+    fade_in_pos_frames: usize,
+    fade_in_total_frames: usize,
 }
 
 impl SharedBuffer {
@@ -137,9 +189,63 @@ impl SharedBuffer {
             filters_l: Vec::with_capacity(10),
             filters_r: Vec::with_capacity(10),
             spectrum: [0.0; SPECTRUM_BARS],
+            active_gen: 0,
+            crossfade_enabled: true,
+            crossfade_secs: 4.0,
+            crossfade_curve: CrossfadeCurve::EqualPower,
+            crossfade_triggered: false,
+            outgoing: None,
+            fade_in_pos_frames: 0,
+            fade_in_total_frames: 0,
         };
         s.rebuild_eq(eq);
         s
+    }
+
+    fn install_new_track_pcm(
+        &mut self,
+        track_id: u64,
+        my_gen: u64,
+        expected_duration_secs: f32,
+        samples: Vec<i16>,
+        fully_decoded: bool,
+        fade_secs: f32,
+    ) {
+        let sr = self.sample_rate.max(8000) as f32;
+        if fade_secs > 0.02
+            && self.playing
+            && !self.samples.is_empty()
+            && self.track_id != Some(track_id)
+            && self.cursor + 1 < self.samples.len()
+        {
+            let avail_frames = (self.samples.len() - self.cursor) / 2;
+            let requested_frames = ((fade_secs * sr).round() as usize).max(1);
+            let fade_total = requested_frames.min(avail_frames).max(1);
+            let old_samples = std::mem::take(&mut self.samples);
+            self.outgoing = Some(FadeOutDeck {
+                samples: old_samples,
+                cursor: self.cursor,
+                fade_pos_frames: 0,
+                fade_total_frames: fade_total,
+                curve: self.crossfade_curve,
+            });
+            self.fade_in_pos_frames = 0;
+            self.fade_in_total_frames = fade_total;
+        } else {
+            self.outgoing = None;
+            self.fade_in_pos_frames = 0;
+            self.fade_in_total_frames = 0;
+        }
+
+        self.samples = samples;
+        self.cursor = 0;
+        self.track_id = Some(track_id);
+        self.active_gen = my_gen;
+        self.expected_duration_secs = expected_duration_secs.max(0.0);
+        self.fully_decoded = fully_decoded;
+        self.ended = false;
+        self.playing = true;
+        self.crossfade_triggered = false;
     }
 
     fn rebuild_eq(&mut self, eq: &EqSettings) {
@@ -226,6 +332,10 @@ impl AudioEngine {
 
     pub fn clear_finished(&self) {
         self.state.lock().finished_track_id = None;
+    }
+
+    pub fn clear_crossfade(&self) {
+        self.state.lock().crossfade_next_track_id = None;
     }
 }
 
@@ -334,6 +444,10 @@ fn seek_shared_buffer(s: &mut SharedBuffer, secs: f32) {
     };
     s.cursor = target_idx;
     s.ended = false;
+    s.crossfade_triggered = false;
+    s.outgoing = None;
+    s.fade_in_pos_frames = 0;
+    s.fade_in_total_frames = 0;
 }
 
 fn fill_output_f32(out: &mut [f32], out_channels: usize, shared_arc: &Arc<Mutex<SharedBuffer>>) {
@@ -355,6 +469,7 @@ fn fill_output_f32(out: &mut [f32], out_channels: usize, shared_arc: &Arc<Mutex<
             for rem in &mut out[f * out_channels..] {
                 *rem = 0.0;
             }
+            s.outgoing = None;
             if s.fully_decoded {
                 s.playing = false;
                 s.ended = true;
@@ -365,6 +480,38 @@ fn fill_output_f32(out: &mut [f32], out_channels: usize, shared_arc: &Arc<Mutex<
         let mut l = (s.samples[s.cursor] as f32) * (1.0 / 32768.0);
         let mut r = (s.samples[s.cursor + 1] as f32) * (1.0 / 32768.0);
         s.cursor += 2;
+
+        if s.fade_in_total_frames > 0 && s.fade_in_pos_frames < s.fade_in_total_frames {
+            let t = (s.fade_in_pos_frames as f32) / (s.fade_in_total_frames as f32);
+            let (_, in_gain) = s.crossfade_curve.gains(t);
+            l *= in_gain;
+            r *= in_gain;
+            s.fade_in_pos_frames += 1;
+            if s.fade_in_pos_frames >= s.fade_in_total_frames {
+                s.fade_in_total_frames = 0;
+            }
+        }
+
+        if let Some(ref mut deck) = s.outgoing {
+            if deck.cursor + 1 < deck.samples.len() && deck.fade_pos_frames < deck.fade_total_frames
+            {
+                let out_l = (deck.samples[deck.cursor] as f32) * (1.0 / 32768.0);
+                let out_r = (deck.samples[deck.cursor + 1] as f32) * (1.0 / 32768.0);
+                let t = (deck.fade_pos_frames as f32) / (deck.fade_total_frames.max(1) as f32);
+                let (out_gain, _) = deck.curve.gains(t);
+                l += out_l * out_gain;
+                r += out_r * out_gain;
+                deck.cursor += 2;
+                deck.fade_pos_frames += 1;
+                if deck.cursor + 1 >= deck.samples.len()
+                    || deck.fade_pos_frames >= deck.fade_total_frames
+                {
+                    s.outgoing = None;
+                }
+            } else {
+                s.outgoing = None;
+            }
+        }
 
         if s.eq_enabled {
             l *= s.preamp_linear;
@@ -402,6 +549,28 @@ fn fill_output_f32(out: &mut [f32], out_channels: usize, shared_arc: &Arc<Mutex<
     }
 }
 
+fn should_trigger_auto_crossfade(
+    crossfade_enabled: bool,
+    crossfade_secs: f32,
+    fully_decoded: bool,
+    playing: bool,
+    ended: bool,
+    already_triggered: bool,
+    pos_secs: f32,
+    decoded_dur: f32,
+) -> bool {
+    if !crossfade_enabled || crossfade_secs <= 0.1 || !fully_decoded || !playing || ended || already_triggered {
+        return false;
+    }
+    let min_track_len = (crossfade_secs * 1.6 + 3.0).max(8.0);
+    if decoded_dur < min_track_len {
+        return false;
+    }
+    let effective_fade = crossfade_secs.clamp(0.5, 12.0).min(decoded_dur * 0.35);
+    let remaining = (decoded_dur - pos_secs).max(0.0);
+    remaining <= effective_fade + 0.45 && remaining > 0.08
+}
+
 fn run_audio_worker(
     cmd_rx: Receiver<AudioCommand>,
     state: Arc<Mutex<AudioState>>,
@@ -432,6 +601,7 @@ fn run_audio_worker(
         .build()
         .unwrap_or_else(|_| Client::new());
     let mut default_poll_ticks = 0u32;
+    let mut pending_track: Option<(u64, f32)> = None;
 
     loop {
         while let Ok(cmd) = cmd_rx.try_recv() {
@@ -440,29 +610,51 @@ fn run_audio_worker(
                     track_id,
                     resolved,
                     expected_duration_secs,
+                    fade_secs,
                 } => {
                     let my_gen = load_gen.fetch_add(1, Ordering::SeqCst) + 1;
                     cancel_flag.store(true, Ordering::SeqCst);
                     let exp_dur = expected_duration_secs.max(0.0);
-                    {
+                    let keep_old_for_crossfade = {
                         let mut s = shared.lock();
-                        s.playing = false;
-                        s.samples.clear();
-                        s.samples.shrink_to_fit();
-                        s.cursor = 0;
-                        s.ended = false;
-                        s.track_id = Some(track_id);
-                        s.expected_duration_secs = exp_dur;
-                        s.fully_decoded = false;
+                        let can_xf = fade_secs > 0.02
+                            && s.playing
+                            && !s.samples.is_empty()
+                            && s.track_id != Some(track_id)
+                            && s.cursor + 1 < s.samples.len();
+                        if !can_xf {
+                            s.playing = false;
+                            s.outgoing = None;
+                            s.fade_in_pos_frames = 0;
+                            s.fade_in_total_frames = 0;
+                            s.samples.clear();
+                            s.samples.shrink_to_fit();
+                            s.cursor = 0;
+                            s.ended = false;
+                            s.track_id = Some(track_id);
+                            s.active_gen = my_gen;
+                            s.expected_duration_secs = exp_dur;
+                            s.fully_decoded = false;
+                            s.crossfade_triggered = false;
+                        }
+                        can_xf
+                    };
+                    if keep_old_for_crossfade {
+                        pending_track = Some((track_id, exp_dur));
+                    } else {
+                        pending_track = None;
                     }
                     {
                         let mut st = state.lock();
                         st.is_loading = true;
-                        st.is_playing = false;
+                        if !keep_old_for_crossfade {
+                            st.is_playing = false;
+                        }
                         st.track_id = Some(track_id);
                         st.position_secs = 0.0;
                         st.duration_secs = exp_dur;
                         st.finished_track_id = None;
+                        st.crossfade_next_track_id = None;
                         st.error = None;
                     }
 
@@ -472,12 +664,15 @@ fn run_audio_worker(
                     let state_loader = Arc::clone(&state);
                     let gen_loader = Arc::clone(&load_gen);
                     let http_loader = http.clone();
+                    let actual_fade = if keep_old_for_crossfade { fade_secs } else { 0.0 };
 
                     thread::spawn(move || {
                         if let Err(err) = load_and_decode_track(
                             my_gen,
                             track_id,
                             resolved,
+                            exp_dur,
+                            actual_fade,
                             &http_loader,
                             &shared_loader,
                             &state_loader,
@@ -510,20 +705,27 @@ fn run_audio_worker(
                 }
                 AudioCommand::Stop => {
                     load_gen.fetch_add(1, Ordering::SeqCst);
+                    pending_track = None;
                     let mut s = shared.lock();
                     s.playing = false;
+                    s.outgoing = None;
+                    s.fade_in_pos_frames = 0;
+                    s.fade_in_total_frames = 0;
                     s.samples.clear();
                     s.samples.shrink_to_fit();
                     s.cursor = 0;
                     s.ended = false;
                     s.track_id = None;
+                    s.active_gen = 0;
                     s.expected_duration_secs = 0.0;
                     s.fully_decoded = false;
+                    s.crossfade_triggered = false;
                     let mut st = state.lock();
                     st.is_playing = false;
                     st.is_loading = false;
                     st.position_secs = 0.0;
                     st.duration_secs = 0.0;
+                    st.crossfade_next_track_id = None;
                 }
                 AudioCommand::SeekSecs(secs) => {
                     let mut s = shared.lock();
@@ -537,6 +739,7 @@ fn run_audio_worker(
                     let mut st = state.lock();
                     st.position_secs = new_pos;
                     st.finished_track_id = None;
+                    st.crossfade_next_track_id = None;
                     if awaiting_buf {
                         st.is_loading = true;
                     }
@@ -546,6 +749,13 @@ fn run_audio_worker(
                 }
                 AudioCommand::UpdateEq(eq) => {
                     shared.lock().rebuild_eq(&eq);
+                }
+                AudioCommand::ConfigureCrossfade { enabled, secs, curve } => {
+                    let mut s = shared.lock();
+                    s.crossfade_enabled = enabled;
+                    s.crossfade_secs = secs.clamp(0.5, 12.0);
+                    s.crossfade_curve = CrossfadeCurve::from_str(&curve);
+                    s.crossfade_triggered = false;
                 }
                 AudioCommand::SetOutputDevice(dev) => {
                     selected_device = dev;
@@ -590,14 +800,42 @@ fn run_audio_worker(
         // Sync snapshot state for UI
         {
             let mut s = shared.lock();
+            if let Some((pid, _)) = pending_track {
+                if s.track_id == Some(pid) {
+                    pending_track = None;
+                }
+            }
+            let waiting_pending = pending_track
+                .map(|(pid, _)| s.track_id != Some(pid))
+                .unwrap_or(false);
+
             let sr = s.sample_rate.max(1) as f32;
             let pos = (s.cursor / 2) as f32 / sr;
             let decoded_dur = (s.samples.len() / 2) as f32 / sr;
             let exp_dur = s.expected_duration_secs;
             let fully_decoded = s.fully_decoded;
             let ended = s.ended;
-            let finished_id = if ended {
+            let finished_id = if ended && !waiting_pending {
                 s.ended = false;
+                s.track_id
+            } else {
+                if ended {
+                    s.ended = false;
+                }
+                None
+            };
+            let xf_next_id = if !waiting_pending
+                && should_trigger_auto_crossfade(
+                    s.crossfade_enabled,
+                    s.crossfade_secs,
+                    s.fully_decoded,
+                    s.playing,
+                    ended,
+                    s.crossfade_triggered,
+                    pos,
+                    decoded_dur,
+                ) {
+                s.crossfade_triggered = true;
                 s.track_id
             } else {
                 None
@@ -610,16 +848,25 @@ fn run_audio_worker(
             drop(s);
 
             let mut st = state.lock();
-            st.position_secs = pos;
-            let next_dur = effective_duration_secs(exp_dur, decoded_dur, fully_decoded);
-            if next_dur > 0.0 {
-                st.duration_secs = next_dur;
+            if waiting_pending {
+                st.position_secs = 0.0;
+                st.is_loading = true;
+                st.is_playing = false;
+            } else {
+                st.position_secs = pos;
+                let next_dur = effective_duration_secs(exp_dur, decoded_dur, fully_decoded);
+                if next_dur > 0.0 {
+                    st.duration_secs = next_dur;
+                }
+                st.is_playing = playing;
+                st.is_loading = buffering;
             }
-            st.is_playing = playing;
-            st.is_loading = buffering;
             st.spectrum = spectrum;
             if let Some(fid) = finished_id {
                 st.finished_track_id = Some(fid);
+            }
+            if let Some(xfid) = xf_next_id {
+                st.crossfade_next_track_id = Some(xfid);
             }
         }
 
@@ -641,6 +888,8 @@ fn load_and_decode_track(
     my_gen: u64,
     track_id: u64,
     resolved: ResolvedAudio,
+    expected_duration_secs: f32,
+    fade_secs: f32,
     http: &Client,
     shared: &Arc<Mutex<SharedBuffer>>,
     state: &Arc<Mutex<AudioState>>,
@@ -670,17 +919,17 @@ fn load_and_decode_track(
 
             {
                 let mut s = shared.lock();
-                if s.track_id != Some(track_id) {
+                if gen_atomic.load(Ordering::SeqCst) != my_gen {
                     return Ok(());
                 }
-                let limit = decoded.len().saturating_sub(2) & !1;
-                s.samples = decoded;
-                if s.cursor > limit {
-                    s.cursor = limit;
-                }
-                s.ended = false;
-                s.fully_decoded = true;
-                s.playing = true;
+                s.install_new_track_pcm(
+                    track_id,
+                    my_gen,
+                    expected_duration_secs,
+                    decoded,
+                    true,
+                    fade_secs,
+                );
             }
             let mut st = state.lock();
             st.is_loading = false;
@@ -708,6 +957,7 @@ fn load_and_decode_track(
             // Download segments incrementally so playback starts almost immediately
             let mut started = false;
             let mut combined_bytes: Vec<u8> = Vec::new();
+            let mut mp3_init_pcm: Vec<i16> = Vec::new();
             let mut pushed_samples = 0usize;
             let mut init_decoded_chunks = 0usize;
 
@@ -727,19 +977,34 @@ fn load_and_decode_track(
                         if gen_atomic.load(Ordering::SeqCst) != my_gen {
                             return Ok(());
                         }
-                        let mut s = shared.lock();
-                        if s.track_id != Some(track_id) {
-                            return Ok(());
-                        }
-                        s.samples.extend_from_slice(&seg_pcm);
-                        if !started && (idx >= 1 || idx + 1 == seg_urls.len()) {
-                            s.playing = true;
-                            started = true;
-                            let buffering = s.cursor + 1 >= s.samples.len();
-                            drop(s);
-                            let mut st = state.lock();
-                            st.is_loading = buffering;
-                            st.is_playing = true;
+                        if !started {
+                            mp3_init_pcm.extend_from_slice(&seg_pcm);
+                            if idx >= 1 || idx + 1 == seg_urls.len() {
+                                let mut s = shared.lock();
+                                if gen_atomic.load(Ordering::SeqCst) != my_gen {
+                                    return Ok(());
+                                }
+                                s.install_new_track_pcm(
+                                    track_id,
+                                    my_gen,
+                                    expected_duration_secs,
+                                    std::mem::take(&mut mp3_init_pcm),
+                                    false,
+                                    fade_secs,
+                                );
+                                started = true;
+                                let buffering = s.cursor + 1 >= s.samples.len();
+                                drop(s);
+                                let mut st = state.lock();
+                                st.is_loading = buffering;
+                                st.is_playing = true;
+                            }
+                        } else {
+                            let mut s = shared.lock();
+                            if s.active_gen != my_gen || s.track_id != Some(track_id) {
+                                return Ok(());
+                            }
+                            s.samples.extend_from_slice(&seg_pcm);
                         }
                         init_decoded_chunks += 1;
                     }
@@ -757,20 +1022,29 @@ fn load_and_decode_track(
                                 return Ok(());
                             }
                             let mut s = shared.lock();
-                            if s.track_id != Some(track_id) {
+                            if gen_atomic.load(Ordering::SeqCst) != my_gen {
                                 return Ok(());
                             }
                             if !started {
                                 pushed_samples = pcm.len();
-                                s.samples = pcm;
-                                s.playing = true;
+                                s.install_new_track_pcm(
+                                    track_id,
+                                    my_gen,
+                                    expected_duration_secs,
+                                    pcm,
+                                    false,
+                                    fade_secs,
+                                );
                                 started = true;
                                 let buffering = s.cursor + 1 >= s.samples.len();
                                 drop(s);
                                 let mut st = state.lock();
                                 st.is_loading = buffering;
                                 st.is_playing = true;
-                            } else if pcm.len() > pushed_samples {
+                            } else if s.active_gen == my_gen
+                                && s.track_id == Some(track_id)
+                                && pcm.len() > pushed_samples
+                            {
                                 s.samples.extend_from_slice(&pcm[pushed_samples..]);
                                 pushed_samples = pcm.len();
                             }
@@ -785,28 +1059,48 @@ fn load_and_decode_track(
                     return Ok(());
                 }
                 let mut s = shared.lock();
-                if s.track_id != Some(track_id) {
+                if gen_atomic.load(Ordering::SeqCst) != my_gen {
                     return Ok(());
                 }
                 if !started {
-                    s.samples = pcm;
-                    s.playing = true;
+                    s.install_new_track_pcm(
+                        track_id,
+                        my_gen,
+                        expected_duration_secs,
+                        pcm,
+                        true,
+                        fade_secs,
+                    );
                     let mut st = state.lock();
                     st.is_loading = false;
                     st.is_playing = true;
-                } else if pcm.len() > pushed_samples {
-                    s.samples.extend_from_slice(&pcm[pushed_samples..]);
+                } else if s.active_gen == my_gen && s.track_id == Some(track_id) {
+                    if pcm.len() > pushed_samples {
+                        s.samples.extend_from_slice(&pcm[pushed_samples..]);
+                    }
+                    let limit = s.samples.len().saturating_sub(2) & !1;
+                    if s.cursor > limit {
+                        s.cursor = limit;
+                    }
+                    s.fully_decoded = true;
                 }
-                let limit = s.samples.len().saturating_sub(2) & !1;
-                if s.cursor > limit {
-                    s.cursor = limit;
-                }
-                s.fully_decoded = true;
             } else if ext_hint == "mp3" && init_decoded_chunks == 0 {
                 return Err("Не удалось декодировать HLS MP3 сегменты".into());
             } else if ext_hint == "mp3" {
                 let mut s = shared.lock();
-                if s.track_id == Some(track_id) {
+                if !started && !mp3_init_pcm.is_empty() && gen_atomic.load(Ordering::SeqCst) == my_gen {
+                    s.install_new_track_pcm(
+                        track_id,
+                        my_gen,
+                        expected_duration_secs,
+                        std::mem::take(&mut mp3_init_pcm),
+                        true,
+                        fade_secs,
+                    );
+                    let mut st = state.lock();
+                    st.is_loading = false;
+                    st.is_playing = true;
+                } else if s.active_gen == my_gen && s.track_id == Some(track_id) {
                     let limit = s.samples.len().saturating_sub(2) & !1;
                     if s.cursor > limit {
                         s.cursor = limit;
@@ -1081,5 +1375,54 @@ mod tests {
             }
         }
         assert!(decoded_ok, "should resolve and decode at least one SoundCloud track");
+    }
+
+    #[test]
+    fn crossfade_curves_and_trigger_logic_behave_cleanly() {
+        let (o0, i0) = CrossfadeCurve::EqualPower.gains(0.0);
+        let (om, im) = CrossfadeCurve::EqualPower.gains(0.5);
+        let (o1, i1) = CrossfadeCurve::EqualPower.gains(1.0);
+        assert!((o0 - 1.0).abs() < 1e-5 && i0.abs() < 1e-5);
+        assert!((om * om + im * im - 1.0).abs() < 1e-4);
+        assert!(o1.abs() < 1e-5 && (i1 - 1.0).abs() < 1e-5);
+
+        let (lo, li) = CrossfadeCurve::Linear.gains(0.25);
+        assert!((lo - 0.75).abs() < 1e-5 && (li - 0.25).abs() < 1e-5);
+
+        assert!(!should_trigger_auto_crossfade(false, 4.0, true, true, false, false, 96.0, 100.0));
+        assert!(!should_trigger_auto_crossfade(true, 4.0, false, true, false, false, 96.0, 100.0));
+        assert!(!should_trigger_auto_crossfade(true, 4.0, true, true, false, false, 5.0, 6.0));
+        assert!(!should_trigger_auto_crossfade(true, 4.0, true, true, false, false, 90.0, 100.0));
+        assert!(should_trigger_auto_crossfade(true, 4.0, true, true, false, false, 96.2, 100.0));
+    }
+
+    #[test]
+    fn outgoing_deck_blends_and_clears_after_fade() {
+        let eq = EqSettings {
+            enabled: false,
+            ..EqSettings::default()
+        };
+        let shared = Arc::new(Mutex::new(SharedBuffer::new(8000, &eq, 1.0)));
+        {
+            let mut s = shared.lock();
+            s.crossfade_curve = CrossfadeCurve::Linear;
+            // Old track: constant +16384 (~0.5) for 8000 frames (1.0s at 8kHz)
+            s.install_new_track_pcm(1, 1, 1.0, vec![16384; 8000 * 2], true, 0.0);
+            // Crossfade over 0.25s (= 2000 frames at 8kHz) into new track constant +8192 (~0.25)
+            s.install_new_track_pcm(2, 2, 1.0, vec![8192; 8000 * 2], true, 0.25);
+            assert!(s.outgoing.is_some());
+            assert_eq!(s.fade_in_total_frames, 2000);
+        }
+
+        // First buffer (1000 frames = half of 0.25s fade) must blend outgoing & incoming smoothly
+        let mut buf = vec![0.0_f32; 1000 * 2];
+        fill_output_f32(&mut buf, 2, &shared);
+        assert!(buf[0] > 0.45 && buf[0] < 0.55);
+        assert!(shared.lock().outgoing.is_some());
+
+        // Next 1000 frames finishes 0.25s fade and automatically clears outgoing deck
+        fill_output_f32(&mut buf, 2, &shared);
+        assert!(shared.lock().outgoing.is_none());
+        assert_eq!(shared.lock().fade_in_total_frames, 0);
     }
 }

@@ -1455,7 +1455,10 @@ fn run_bootstrap(state: Arc<Mutex<AppState>>, proxy: EventLoopProxy<UserEvent>) 
                     return;
                 }
                 Err(err) => {
+                    push_event(&proxy, json!({ "type": "auth_error", "message": err.clone() }));
                     push_event(&proxy, json!({ "type": "status", "text": err, "is_err": true }));
+                    push_home_feed(sc, Arc::clone(&state), proxy.clone(), None, None);
+                    return;
                 }
             }
         }
@@ -1470,18 +1473,45 @@ fn start_track_playback(
     proxy: EventLoopProxy<UserEvent>,
     track: Track,
 ) {
+    start_track_playback_with_mode(state, proxy, track, false);
+}
+
+fn start_track_playback_with_mode(
+    state: Arc<Mutex<AppState>>,
+    proxy: EventLoopProxy<UserEvent>,
+    track: Track,
+    is_auto_crossfade: bool,
+) {
     let tid = track.id;
     let expected_duration_secs = (track.duration as f32) / 1000.0;
-    let mut sc = {
+    let (mut sc, fade_secs) = {
         let mut st = state.lock().unwrap();
+        let was_playing = st.audio.snapshot().is_playing;
+        let same_track = st.current_track.as_ref().map(|t| t.id) == Some(tid);
+        let xf_secs = if st.config.ui.crossfade_enabled && !same_track {
+            let base = st.config.ui.crossfade_secs.clamp(0.5, 12.0);
+            if is_auto_crossfade {
+                base
+            } else if st.config.ui.crossfade_on_skip && was_playing {
+                base.min(0.85)
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
         st.current_track = Some(track.clone());
-        // Stop prior track immediately so stale playback position cannot flash on the new timeline
-        st.audio.send(AudioCommand::Stop);
-        st.sc.clone()
+        if xf_secs <= 0.02 {
+            // Stop prior track immediately when crossfade is disabled or inapplicable
+            st.audio.send(AudioCommand::Stop);
+        }
+        (st.sc.clone(), xf_secs)
     };
     push_event(&proxy, json!({ "type": "track_started", "track": TrackUi::from(&track) }));
     sync_discord_presence(&state, None);
-    push_event(&proxy, json!({ "type": "status", "text": "Buffering stream...", "is_err": false }));
+    if !is_auto_crossfade {
+        push_event(&proxy, json!({ "type": "status", "text": "Buffering stream...", "is_err": false }));
+    }
 
     thread::spawn(move || match sc.resolve_track_audio(&track) {
         Ok(resolved) => {
@@ -1491,6 +1521,7 @@ fn start_track_playback(
                     track_id: tid,
                     resolved,
                     expected_duration_secs,
+                    fade_secs,
                 });
                 push_event(&proxy, json!({ "type": "status", "text": "", "is_err": false }));
             }
@@ -1502,13 +1533,26 @@ fn start_track_playback(
 }
 
 fn play_next_track(state: Arc<Mutex<AppState>>, proxy: EventLoopProxy<UserEvent>, auto: bool) {
+    play_next_track_with_mode(state, proxy, auto, false);
+}
+
+fn play_next_track_with_mode(
+    state: Arc<Mutex<AppState>>,
+    proxy: EventLoopProxy<UserEvent>,
+    auto: bool,
+    is_auto_crossfade: bool,
+) {
     let next_track = {
         let mut st = state.lock().unwrap();
         if st.queue.is_empty() {
             return;
         }
         if auto && st.repeat == "one" {
-            st.current_track.clone()
+            if is_auto_crossfade {
+                None
+            } else {
+                st.current_track.clone()
+            }
         } else {
             let len = st.queue.len();
             let idx = if st.shuffle && len > 1 {
@@ -1540,7 +1584,7 @@ fn play_next_track(state: Arc<Mutex<AppState>>, proxy: EventLoopProxy<UserEvent>
         }
     };
     if let Some(t) = next_track {
-        start_track_playback(state, proxy, t);
+        start_track_playback_with_mode(state, proxy, t, is_auto_crossfade);
     }
 }
 
@@ -1759,6 +1803,11 @@ fn main() {
         config.output_device.clone(),
     );
     let initial_ui = config.ui.clone();
+    audio.send(AudioCommand::ConfigureCrossfade {
+        enabled: initial_ui.crossfade_enabled,
+        secs: initial_ui.crossfade_secs,
+        curve: initial_ui.crossfade_curve.clone(),
+    });
     let updater = UpdaterHandle::new(&initial_ui.update_repo);
 
     let (save_tx, save_rx) = crossbeam_channel::unbounded::<AppConfig>();
@@ -1933,6 +1982,11 @@ fn main() {
                         if cur_id == Some(fid) {
                             state.lock().unwrap().audio.clear_finished();
                             play_next_track(Arc::clone(&state), proxy.clone(), true);
+                        }
+                    } else if let Some(xf_id) = snap.crossfade_next_track_id {
+                        if cur_id == Some(xf_id) {
+                            state.lock().unwrap().audio.clear_crossfade();
+                            play_next_track_with_mode(Arc::clone(&state), proxy.clone(), true, true);
                         }
                     }
                     if let Some(err) = &snap.error {
@@ -2321,6 +2375,11 @@ fn main() {
                             apply_window_backdrop_if_needed(&window, &ui, &mut last_backdrop);
                             let upd_snap = {
                                 let mut st = state.lock().unwrap();
+                                st.audio.send(AudioCommand::ConfigureCrossfade {
+                                    enabled: ui.crossfade_enabled,
+                                    secs: ui.crossfade_secs,
+                                    curve: ui.crossfade_curve.clone(),
+                                });
                                 st.updater.sync_repo(&ui.update_repo);
                                 let snap = st.updater.snapshot();
                                 st.config.ui = ui;

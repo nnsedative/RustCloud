@@ -3863,7 +3863,8 @@ const state = {
     ambient_glow_intensity:1.0, ambient_transition_ms:1000,
     show_quality_badges:true, startup_tab:"home", show_notif_badge:true, show_chat_badge:true,
     discord_rpc:true, discord_hide_paused:false, discord_client_id:"802958833214423081",
-    update_repo:"", auto_update_mode:"auto"
+    update_repo:"", auto_update_mode:"auto",
+    crossfade_enabled:true, crossfade_secs:4.0, crossfade_on_skip:true, crossfade_curve:"equal_power"
   },
   appVersion: "0.1.0",
   updateState: {
@@ -5715,7 +5716,11 @@ function resetUiDefaults() {
     show_chat_badge: true,
     discord_rpc: true,
     discord_hide_paused: false,
-    discord_client_id: "802958833214423081"
+    discord_client_id: "802958833214423081",
+    crossfade_enabled: true,
+    crossfade_secs: 4.0,
+    crossfade_on_skip: true,
+    crossfade_curve: "equal_power"
   });
   applyUiVars();
   sendIpc({ type: "update_ui_settings", ui: state.ui });
@@ -6061,6 +6066,10 @@ function renderSettings() {
   const bgPct = Math.round(Number(u.ambient_bg_intensity ?? 1.0) * 100);
   const glowPct = Math.round(Number(u.ambient_glow_intensity ?? 1.0) * 100);
   const transMs = Number(u.ambient_transition_ms ?? 1000);
+  const xfOn = u.crossfade_enabled !== false;
+  const xfSecs = Math.min(12, Math.max(1, Number(u.crossfade_secs ?? 4.0)));
+  const xfSkipOn = u.crossfade_on_skip !== false;
+  const xfCurve = u.crossfade_curve === "linear" ? "linear" : "equal_power";
   const fontSpec = resolveValidFontSpec(u.font_family, u.font_weight, u.font_italic);
   const fontMetaStr = `${FONT_WEIGHT_LABELS[fontSpec.weight] || fontSpec.weight}${fontSpec.italic ? ' · Italic' : ''}`;
 
@@ -6202,6 +6211,48 @@ function renderSettings() {
                     <span>${progLabels[p.id] || p.name}</span>
                   </button>
                 `).join("")}
+              </div>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Crossfade tracks</div>
+              <div class="pref-desc">Smoothly overlap and blend audio transitions between songs</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${xfOn ? 'on' : ''}" style="cursor:pointer" onclick="updateUi('crossfade_enabled', !(state.ui.crossfade_enabled !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${xfOn ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Crossfade duration</div>
+              <div class="pref-desc">Overlap length when transitioning automatically to the next track</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="pref-range-wrap">
+                <input class="pref-range" type="range" min="1" max="12" step="0.5" value="${xfSecs}" oninput="updateUi('crossfade_secs', parseFloat(this.value)); this.nextElementSibling.textContent=Number(this.value).toFixed(1)+' s'"/>
+                <span class="pref-val">${xfSecs.toFixed(1)} s</span>
+              </div>
+            </div>
+          </div>
+          <div class="pref-row ${xfOn ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Smooth fade on skip</div>
+              <div class="pref-desc">Apply a gentle transition when manually switching Next, Prev, or clicking tracks</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${xfSkipOn ? 'on' : ''}" style="cursor:pointer" onclick="updateUi('crossfade_on_skip', !(state.ui.crossfade_on_skip !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${xfOn ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Transition curve</div>
+              <div class="pref-desc">Equal Power maintains constant volume; Linear creates a softer dip</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="pref-seg">
+                <button class="pref-seg-btn ${xfCurve==='equal_power'?'active':''}" onclick="updateUi('crossfade_curve', 'equal_power'); renderContent()">Equal Power</button>
+                <button class="pref-seg-btn ${xfCurve==='linear'?'active':''}" onclick="updateUi('crossfade_curve', 'linear'); renderContent()">Linear</button>
               </div>
             </div>
           </div>
@@ -8611,6 +8662,9 @@ window.__RC_ON_EVENT__ = function(ev) {
         renderContent();
         if (mc) mc.scrollTop = prevTop;
       }
+      break;
+    case "auth_error":
+      setStatus(ev.message || "SoundCloud session expired — please sign in again.", true);
       break;
     case "profile":
       state.user = ev.user;
