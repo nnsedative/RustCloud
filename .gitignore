@@ -1,0 +1,8 @@
+/target/
+/dist/
+/backups/
+.DS_Store
+*.log
+*.part
+*.tmp
+

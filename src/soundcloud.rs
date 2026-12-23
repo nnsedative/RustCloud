@@ -446,7 +446,10 @@ pub struct SoundCloudClient {
 impl SoundCloudClient {
     pub fn new(client_id: Option<String>, oauth_token: Option<String>) -> Self {
         let http = Client::builder()
-            .timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(12))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
             .user_agent(UA)
             .build()
             .unwrap_or_else(|_| Client::new());
@@ -726,26 +729,73 @@ impl SoundCloudClient {
         Ok(parsed.collection)
     }
 
-    pub fn search_playlists(&mut self, query: &str, limit: usize) -> Result<Vec<Playlist>, String> {
+    fn parse_playlist_search_collection(text: &str, label: &str) -> Result<Vec<Playlist>, String> {
+        #[derive(Deserialize)]
+        struct PlaylistWireLite {
+            #[serde(default, deserialize_with = "de_opt_u64_id")]
+            id: u64,
+            #[serde(default)]
+            urn: Option<String>,
+            #[serde(default)]
+            kind: Option<String>,
+            #[serde(default)]
+            title: String,
+            #[serde(default)]
+            short_title: Option<String>,
+            #[serde(default)]
+            artwork_url: Option<String>,
+            #[serde(default)]
+            calculated_artwork_url: Option<String>,
+            #[serde(default)]
+            track_count: Option<usize>,
+            #[serde(default)]
+            is_album: Option<bool>,
+            #[serde(default)]
+            user: Option<TrackUser>,
+        }
+        let parsed: CollectionResponse<PlaylistWireLite> = serde_json::from_str(text)
+            .map_err(|e| format!("Search {label} parse error: {e}"))?;
+        Ok(parsed
+            .collection
+            .into_iter()
+            .map(|p| Playlist {
+                id: p.id,
+                urn: p.urn,
+                kind: p.kind,
+                title: p.title,
+                short_title: p.short_title,
+                description: None,
+                artwork_url: p.artwork_url,
+                calculated_artwork_url: p.calculated_artwork_url,
+                track_count: p.track_count,
+                is_album: p.is_album,
+                user: p.user,
+                tracks: Vec::new(),
+            })
+            .collect())
+    }
+
+    fn search_playlist_kind(
+        &mut self,
+        endpoint: &str,
+        query: &str,
+        limit: usize,
+        label: &str,
+    ) -> Result<Vec<Playlist>, String> {
         let encoded = urlencoding::encode(query.trim());
         let url = format!(
-            "https://api-v2.soundcloud.com/search/playlists_without_albums?q={encoded}&limit={limit}&offset=0"
+            "https://api-v2.soundcloud.com/search/{endpoint}?q={encoded}&limit={limit}&offset=0"
         );
         let text = self.get_json_str(&url, true)?;
-        let parsed: CollectionResponse<Playlist> = serde_json::from_str(&text)
-            .map_err(|e| format!("Search playlists parse error: {e}"))?;
-        Ok(parsed.collection)
+        Self::parse_playlist_search_collection(&text, label)
+    }
+
+    pub fn search_playlists(&mut self, query: &str, limit: usize) -> Result<Vec<Playlist>, String> {
+        self.search_playlist_kind("playlists_without_albums", query, limit, "playlists")
     }
 
     pub fn search_albums(&mut self, query: &str, limit: usize) -> Result<Vec<Playlist>, String> {
-        let encoded = urlencoding::encode(query.trim());
-        let url = format!(
-            "https://api-v2.soundcloud.com/search/albums?q={encoded}&limit={limit}&offset=0"
-        );
-        let text = self.get_json_str(&url, true)?;
-        let parsed: CollectionResponse<Playlist> =
-            serde_json::from_str(&text).map_err(|e| format!("Search albums parse error: {e}"))?;
-        Ok(parsed.collection)
+        self.search_playlist_kind("albums", query, limit, "albums")
     }
 
     pub fn get_user_profile(&mut self, user_id: u64) -> Result<UserProfile, String> {
@@ -1697,5 +1747,30 @@ mod tests {
         );
         assert!(is_allowed_soundcloud_page_url("https://on.soundcloud.com/6KM2UFdO4l2DrRP6oM"));
         assert!(!is_allowed_soundcloud_page_url("https://evil.example.com/track"));
+
+        let pl_search_json = r#"{
+            "collection": [{
+                "id": 987654321,
+                "urn": "soundcloud:playlists:987654321",
+                "title": "UTOPIA",
+                "track_count": 19,
+                "is_album": true,
+                "description": "Long description skipped in lite parser",
+                "user": { "id": 555, "username": "Travis Scott" },
+                "tracks": [
+                    { "id": 1001, "title": "HYAENA", "duration": 222000, "media": { "transcodings": [] } },
+                    { "id": 1002, "title": "THANK GOD", "duration": 184000 }
+                ]
+            }]
+        }"#;
+        let pls = SoundCloudClient::parse_playlist_search_collection(pl_search_json, "albums")
+            .expect("lite playlist search parse");
+        assert_eq!(pls.len(), 1);
+        assert_eq!(pls[0].id, 987654321);
+        assert_eq!(pls[0].title, "UTOPIA");
+        assert_eq!(pls[0].track_count, Some(19));
+        assert_eq!(pls[0].is_album, Some(true));
+        assert!(pls[0].description.is_none());
+        assert!(pls[0].tracks.is_empty());
     }
 }

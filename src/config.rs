@@ -114,6 +114,23 @@ fn default_startup_tab() -> String {
     "home".into()
 }
 
+fn default_discord_client_id() -> String {
+    "802958833214423081".into()
+}
+
+pub const DEFAULT_UPDATE_REPO: &str = "nnsedative/RustCloud";
+
+fn default_update_repo() -> String {
+    option_env!("RUSTCLOUD_UPDATE_REPO")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(DEFAULT_UPDATE_REPO)
+        .to_string()
+}
+
+fn default_auto_update_mode() -> String {
+    "auto".into()
+}
+
 fn default_progress_style() -> String {
     "pill".into()
 }
@@ -160,6 +177,16 @@ pub struct UiSettings {
     pub show_notif_badge: bool,
     #[serde(default = "default_true")]
     pub show_chat_badge: bool,
+    #[serde(default = "default_true")]
+    pub discord_rpc: bool,
+    #[serde(default)]
+    pub discord_hide_paused: bool,
+    #[serde(default = "default_discord_client_id")]
+    pub discord_client_id: String,
+    #[serde(default = "default_update_repo")]
+    pub update_repo: String,
+    #[serde(default = "default_auto_update_mode")]
+    pub auto_update_mode: String, // "auto" | "notify" | "off"
 }
 
 impl Default for UiSettings {
@@ -192,6 +219,11 @@ impl Default for UiSettings {
             startup_tab: default_startup_tab(),
             show_notif_badge: true,
             show_chat_badge: true,
+            discord_rpc: true,
+            discord_hide_paused: false,
+            discord_client_id: default_discord_client_id(),
+            update_repo: default_update_repo(),
+            auto_update_mode: default_auto_update_mode(),
         }
     }
 }
@@ -313,5 +345,9 @@ mod tests {
         assert!(parsed.dynamic_ambient);
         assert_eq!(parsed.ambient_transition_ms, 1000);
         assert!(parsed.show_quality_badges);
+        assert!(parsed.discord_rpc);
+        assert!(!parsed.discord_hide_paused);
+        assert_eq!(parsed.discord_client_id, "802958833214423081");
+        assert_eq!(parsed.auto_update_mode, "auto");
     }
 }

@@ -2,20 +2,25 @@
 
 mod audio;
 mod config;
+mod discord;
 mod soundcloud;
+mod updater;
 
 use crate::audio::{list_output_devices, AudioCommand, AudioEngine};
 use crate::config::{AppConfig, EqSettings, UiSettings};
+use crate::discord::{DiscordPresence, PresenceSnapshot};
 use crate::soundcloud::{
     ConversationMessage, ConversationSummary, NotificationActivity, Playlist, ResolvedEntity,
     SoundCloudClient, Track, TrackComment, UserProfile,
 };
+use crate::updater::UpdaterHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[allow(unused_imports)]
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
@@ -561,12 +566,25 @@ enum IpcCmd {
     SearchChatUsers { query: String },
     #[serde(rename = "clear_caches")]
     ClearCaches,
+    #[serde(rename = "check_updates")]
+    CheckUpdates {
+        #[serde(default)]
+        manual: bool,
+    },
+    #[serde(rename = "download_update")]
+    DownloadUpdate,
+    #[serde(rename = "install_update")]
+    InstallUpdate,
+    #[serde(rename = "open_release_url")]
+    OpenReleaseUrl { url: String },
 }
 
 struct AppState {
     config: AppConfig,
     sc: SoundCloudClient,
     audio: AudioEngine,
+    discord: DiscordPresence,
+    updater: UpdaterHandle,
     collections: std::collections::HashMap<String, Arc<Vec<Track>>>,
     queue: Arc<Vec<Track>>,
     queue_index: Option<usize>,
@@ -574,10 +592,49 @@ struct AppState {
     liked_ids: std::collections::HashSet<u64>,
     following_ids: std::collections::HashSet<u64>,
     resolved_link_cache: HashMap<String, serde_json::Value>,
+    search_seq: Arc<AtomicU64>,
+    search_cache: HashMap<String, (Instant, Arc<Vec<Track>>, serde_json::Value)>,
     user_id: Option<u64>,
     user_urn: Option<String>,
     shuffle: bool,
     repeat: String,
+    update_launched: bool,
+}
+
+fn sync_discord_presence(state: &Arc<Mutex<AppState>>, snap: Option<&crate::audio::AudioState>) {
+    let (discord, payload) = {
+        let st = state.lock().unwrap();
+        let audio_snap = snap.cloned().unwrap_or_else(|| st.audio.snapshot());
+        let ui = &st.config.ui;
+        let track = st.current_track.as_ref();
+        let dur = track
+            .map(|t| {
+                if audio_snap.duration_secs > 1.0 {
+                    audio_snap.duration_secs
+                } else {
+                    (t.duration as f32) / 1000.0
+                }
+            })
+            .unwrap_or(0.0);
+        let p = PresenceSnapshot {
+            enabled: ui.discord_rpc,
+            hide_paused: ui.discord_hide_paused,
+            client_id: ui.discord_client_id.clone(),
+            track_id: track.map(|t| t.id),
+            title: track.map(|t| t.title.clone()).unwrap_or_default(),
+            artist: track
+                .map(|t| t.artist_name().to_string())
+                .unwrap_or_else(|| "SoundCloud".to_string()),
+            artwork_url: track.and_then(|t| t.best_artwork_url()),
+            permalink_url: track.and_then(|t| t.permalink_url.clone()),
+            is_playing: audio_snap.is_playing,
+            is_loading: audio_snap.is_loading,
+            position_secs: audio_snap.position_secs,
+            duration_secs: dur,
+        };
+        (st.discord.clone(), p)
+    };
+    discord.update(payload);
 }
 
 fn push_event(proxy: &EventLoopProxy<UserEvent>, payload: serde_json::Value) {
@@ -1019,6 +1076,157 @@ fn apply_window_backdrop_if_needed(
     }
 }
 
+const SEARCH_CACHE_TTL_SECS: u64 = 300;
+const SEARCH_CACHE_MAX: usize = 32;
+
+fn spawn_parallel_search(
+    state: Arc<Mutex<AppState>>,
+    proxy: EventLoopProxy<UserEvent>,
+    raw_query: String,
+) {
+    let trimmed = raw_query.trim().to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+    let cache_key = trimmed.to_lowercase();
+
+    let (my_seq, cached_hit, mut sc_base) = {
+        let mut st = state.lock().unwrap();
+        let seq = st.search_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let hit = st.search_cache.get(&cache_key).and_then(|(ts, tr, payload)| {
+            if ts.elapsed() < Duration::from_secs(SEARCH_CACHE_TTL_SECS) {
+                Some((Arc::clone(tr), payload.clone()))
+            } else {
+                None
+            }
+        });
+        if let Some((ref tr_arc, _)) = hit {
+            st.collections.insert("search".into(), Arc::clone(tr_arc));
+        }
+        (seq, hit, st.sc.clone())
+    };
+
+    if let Some((_tracks_arc, mut payload)) = cached_hit {
+        payload["query"] = json!(trimmed);
+        payload["partial"] = json!(false);
+        push_event(&proxy, payload);
+        push_event(&proxy, json!({ "type": "status", "text": "", "is_err": false }));
+        return;
+    }
+
+    push_event(&proxy, json!({ "type": "status", "text": "Searching...", "is_err": false }));
+
+    thread::spawn(move || {
+        let seq_arc = { state.lock().unwrap().search_seq.clone() };
+        if sc_base.client_id.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
+            if let Ok(cid) = sc_base.ensure_client_id() {
+                let mut st = state.lock().unwrap();
+                st.sc.client_id = Some(cid.clone());
+                st.config.client_id = Some(cid);
+                st.config.save();
+            }
+        }
+        if seq_arc.load(Ordering::SeqCst) != my_seq {
+            return;
+        }
+
+        let q = &trimmed;
+        let mut sc_t = sc_base.clone();
+        let mut sc_u = sc_base.clone();
+        let mut sc_p = sc_base.clone();
+        let mut sc_a = sc_base;
+
+        std::thread::scope(|scope| {
+            let h_users = scope.spawn(|| sc_u.search_users(q, 14));
+            let h_pls = scope.spawn(|| sc_p.search_playlists(q, 12));
+            let h_albs = scope.spawn(|| sc_a.search_albums(q, 12));
+
+            let tracks_res = sc_t.search_tracks(q, 25);
+            let users_res = h_users.join().unwrap_or_else(|_| Ok(Vec::new()));
+
+            if seq_arc.load(Ordering::SeqCst) != my_seq {
+                return;
+            }
+
+            if tracks_res.is_err() && users_res.is_err() {
+                let err = tracks_res
+                    .err()
+                    .or_else(|| users_res.err())
+                    .unwrap_or_else(|| "Search failed".into());
+                push_event(
+                    &proxy,
+                    json!({ "type": "search_error", "query": trimmed, "error": err }),
+                );
+                push_event(&proxy, json!({ "type": "status", "text": err, "is_err": true }));
+                return;
+            }
+
+            let tracks = tracks_res.unwrap_or_default();
+            let users = users_res.unwrap_or_default();
+            let tracks_arc = Arc::new(tracks);
+            let ui_tracks = serde_json::to_value(to_ui_tracks(&tracks_arc)).unwrap_or_else(|_| json!([]));
+            let ui_users = serde_json::to_value(to_ui_users(&users)).unwrap_or_else(|_| json!([]));
+
+            {
+                let mut st = state.lock().unwrap();
+                st.collections.insert("search".into(), Arc::clone(&tracks_arc));
+            }
+
+            // Stream tracks & artists immediately without waiting on heavy playlists/albums JSON
+            if !h_pls.is_finished() || !h_albs.is_finished() {
+                push_event(
+                    &proxy,
+                    json!({
+                        "type": "search_results",
+                        "query": trimmed,
+                        "partial": true,
+                        "tracks": ui_tracks,
+                        "users": ui_users,
+                        "playlists": [],
+                        "albums": []
+                    }),
+                );
+            }
+
+            let playlists = h_pls.join().unwrap_or_else(|_| Ok(Vec::new())).unwrap_or_default();
+            let albums = h_albs.join().unwrap_or_else(|_| Ok(Vec::new())).unwrap_or_default();
+
+            let final_payload = json!({
+                "type": "search_results",
+                "query": trimmed,
+                "partial": false,
+                "tracks": ui_tracks,
+                "users": ui_users,
+                "playlists": to_ui_playlists_summary(&playlists),
+                "albums": to_ui_playlists_summary(&albums)
+            });
+
+            {
+                let mut st = state.lock().unwrap();
+                if st.search_cache.len() >= SEARCH_CACHE_MAX {
+                    if let Some(oldest_key) = st
+                        .search_cache
+                        .iter()
+                        .min_by_key(|(_, (t, _, _))| *t)
+                        .map(|(k, _)| k.clone())
+                    {
+                        st.search_cache.remove(&oldest_key);
+                    }
+                }
+                st.search_cache.insert(
+                    cache_key,
+                    (Instant::now(), tracks_arc, final_payload.clone()),
+                );
+            }
+
+            if seq_arc.load(Ordering::SeqCst) == my_seq {
+                push_event(&proxy, final_payload);
+                push_event(&proxy, json!({ "type": "status", "text": "", "is_err": false }));
+            }
+        });
+    });
+}
+
 fn push_home_feed(
     mut sc: SoundCloudClient,
     state: Arc<Mutex<AppState>>,
@@ -1272,6 +1480,7 @@ fn start_track_playback(
         st.sc.clone()
     };
     push_event(&proxy, json!({ "type": "track_started", "track": TrackUi::from(&track) }));
+    sync_discord_presence(&state, None);
     push_event(&proxy, json!({ "type": "status", "text": "Buffering stream...", "is_err": false }));
 
     thread::spawn(move || match sc.resolve_track_audio(&track) {
@@ -1517,6 +1726,30 @@ fn spawn_resolve_chat_links(
     });
 }
 
+fn prepare_app_exit(state: &Arc<Mutex<AppState>>, relaunch_after: bool) {
+    let maybe_installer = {
+        let mut st = state.lock().unwrap();
+        st.config.save();
+        st.discord.shutdown();
+        if st.update_launched {
+            None
+        } else if relaunch_after || st.config.ui.auto_update_mode == "auto" {
+            if let Some(p) = st.updater.ready_installer_path() {
+                st.update_launched = true;
+                Some(p)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+    if let Some(path) = maybe_installer {
+        let _ = crate::updater::apply_downloaded_update(&path, relaunch_after);
+    }
+    thread::sleep(Duration::from_millis(60));
+}
+
 fn main() {
     let config = AppConfig::load();
     let sc = SoundCloudClient::new(config.client_id.clone(), config.oauth_token.clone());
@@ -1526,6 +1759,7 @@ fn main() {
         config.output_device.clone(),
     );
     let initial_ui = config.ui.clone();
+    let updater = UpdaterHandle::new(&initial_ui.update_repo);
 
     let (save_tx, save_rx) = crossbeam_channel::unbounded::<AppConfig>();
     thread::spawn(move || {
@@ -1542,6 +1776,8 @@ fn main() {
         config,
         sc,
         audio,
+        discord: DiscordPresence::start(),
+        updater,
         collections: std::collections::HashMap::new(),
         queue: Arc::new(Vec::new()),
         queue_index: None,
@@ -1549,10 +1785,13 @@ fn main() {
         liked_ids: std::collections::HashSet::new(),
         following_ids: std::collections::HashSet::new(),
         resolved_link_cache: HashMap::new(),
+        search_seq: Arc::new(AtomicU64::new(0)),
+        search_cache: HashMap::new(),
         user_id: None,
         user_urn: None,
         shuffle: false,
         repeat: "off".into(),
+        update_launched: false,
     }));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -1624,6 +1863,7 @@ fn main() {
     let mut last_maximized = window.is_maximized();
     let mut last_active_device = String::new();
     let mut last_tick_key: Option<(bool, bool, u32, u32)> = None;
+    let mut startup_update_checked = false;
 
     event_loop.run(move |event, el_target, control_flow| {
         let _keep_web_ctx = &main_web_ctx;
@@ -1674,7 +1914,7 @@ fn main() {
                 ..
             } => {
                 if window_id == main_id {
-                    state.lock().unwrap().config.save();
+                    prepare_app_exit(&state, false);
                     *control_flow = ControlFlow::Exit;
                 } else if login_popup.as_ref().map(|(id, _, _, _)| *id) == Some(window_id) {
                     login_popup = None;
@@ -1710,6 +1950,7 @@ fn main() {
                     );
                     if Some(tick_key) != last_tick_key {
                         last_tick_key = Some(tick_key);
+                        sync_discord_presence(&state, Some(&snap));
                         let payload = json!({
                             "type": "audio_tick",
                             "audio": {
@@ -1752,19 +1993,43 @@ fn main() {
                     };
                     match cmd {
                         IpcCmd::Ready => {
-                            let cfg_payload = {
+                            let (cfg_payload, upd_payload, upd_handle, repo, mode) = {
                                 let st = state.lock().unwrap();
-                                json!({
-                                    "type": "init_config",
-                                    "ui": st.config.ui,
-                                    "eq": st.config.eq,
-                                    "volume": st.config.volume,
-                                    "installed_fonts": enumerate_installed_fonts()
-                                })
+                                let snap = st.updater.snapshot();
+                                let mut upd_val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
+                                if let Some(obj) = upd_val.as_object_mut() {
+                                    obj.insert("type".into(), json!("update_state"));
+                                }
+                                (
+                                    json!({
+                                        "type": "init_config",
+                                        "ui": st.config.ui,
+                                        "eq": st.config.eq,
+                                        "volume": st.config.volume,
+                                        "app_version": crate::updater::CURRENT_VERSION,
+                                        "installed_fonts": enumerate_installed_fonts()
+                                    }),
+                                    upd_val,
+                                    st.updater.clone(),
+                                    st.config.ui.update_repo.clone(),
+                                    st.config.ui.auto_update_mode.clone(),
+                                )
                             };
                             push_event(&proxy, cfg_payload);
+                            push_event(&proxy, upd_payload);
                             push_audio_devices(&state, &proxy);
                             run_bootstrap(Arc::clone(&state), proxy.clone());
+                            if !startup_update_checked {
+                                startup_update_checked = true;
+                                if mode != "off" && crate::updater::effective_repo(&repo).is_some() {
+                                    let p = proxy.clone();
+                                    let auto_dl = mode == "auto";
+                                    thread::spawn(move || {
+                                        thread::sleep(Duration::from_secs(3));
+                                        upd_handle.spawn_check_and_maybe_download(repo, auto_dl, false, p);
+                                    });
+                                }
+                            }
                         }
                         IpcCmd::WinDrag => {
                             let _ = window.drag_window();
@@ -1803,7 +2068,7 @@ fn main() {
                             }
                         }
                         IpcCmd::WinClose => {
-                            state.lock().unwrap().config.save();
+                            prepare_app_exit(&state, false);
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcCmd::Bootstrap => {
@@ -1827,39 +2092,7 @@ fn main() {
                             });
                         }
                         IpcCmd::Search { query } | IpcCmd::SearchAll { query } => {
-                            let mut sc = state.lock().unwrap().sc.clone();
-                            let st_arc = Arc::clone(&state);
-                            let p = proxy.clone();
-                            push_event(&p, json!({ "type": "status", "text": "Searching...", "is_err": false }));
-                            thread::spawn(move || {
-                                match sc.search_tracks(&query, 35) {
-                                    Ok(tracks) => {
-                                        let users = sc.search_users(&query, 20).unwrap_or_default();
-                                        let playlists = sc.search_playlists(&query, 20).unwrap_or_default();
-                                        let albums = sc.search_albums(&query, 20).unwrap_or_default();
-                                        push_event(
-                                            &p,
-                                            json!({
-                                                "type": "search_results",
-                                                "query": query,
-                                                "tracks": to_ui_tracks(&tracks),
-                                                "users": to_ui_users(&users),
-                                                "playlists": to_ui_playlists_summary(&playlists),
-                                                "albums": to_ui_playlists_summary(&albums)
-                                            }),
-                                        );
-                                        st_arc.lock().unwrap().collections.insert("search".into(), Arc::new(tracks));
-                                        push_event(&p, json!({ "type": "status", "text": "", "is_err": false }));
-                                    }
-                                    Err(err) => {
-                                        push_event(
-                                            &p,
-                                            json!({ "type": "search_error", "query": query, "error": err }),
-                                        );
-                                        push_event(&p, json!({ "type": "status", "text": err, "is_err": true }));
-                                    }
-                                }
-                            });
+                            spawn_parallel_search(Arc::clone(&state), proxy.clone(), query);
                         }
                         IpcCmd::OpenPlaylist { id } => {
                             let sc = state.lock().unwrap().sc.clone();
@@ -2086,9 +2319,21 @@ fn main() {
                         }
                         IpcCmd::UpdateUiSettings { ui } => {
                             apply_window_backdrop_if_needed(&window, &ui, &mut last_backdrop);
-                            let mut st = state.lock().unwrap();
-                            st.config.ui = ui;
-                            let _ = save_tx.send(st.config.clone());
+                            let upd_snap = {
+                                let mut st = state.lock().unwrap();
+                                st.updater.sync_repo(&ui.update_repo);
+                                let snap = st.updater.snapshot();
+                                st.config.ui = ui;
+                                let _ = save_tx.send(st.config.clone());
+                                snap
+                            };
+                            if let Ok(mut v) = serde_json::to_value(&upd_snap) {
+                                if let Some(obj) = v.as_object_mut() {
+                                    obj.insert("type".into(), json!("update_state"));
+                                }
+                                push_event(&proxy, v);
+                            }
+                            sync_discord_presence(&state, None);
                         }
                         IpcCmd::ListAudioDevices => {
                             push_audio_devices(&state, &proxy);
@@ -2138,6 +2383,8 @@ fn main() {
                                     let mut st = state.lock().unwrap();
                                     st.config.oauth_token = Some(clean.clone());
                                     st.sc.oauth_token = Some(clean);
+                                    st.search_cache.clear();
+                                    st.search_seq.fetch_add(1, Ordering::Relaxed);
                                     st.config.save();
                                 }
                                 run_bootstrap(Arc::clone(&state), proxy.clone());
@@ -2152,6 +2399,8 @@ fn main() {
                                 st.user_urn = None;
                                 st.liked_ids.clear();
                                 st.following_ids.clear();
+                                st.search_cache.clear();
+                                st.search_seq.fetch_add(1, Ordering::Relaxed);
                                 st.config.save();
                             }
                             push_event(&proxy, json!({ "type": "profile", "user": serde_json::Value::Null }));
@@ -2388,12 +2637,56 @@ fn main() {
                             });
                         }
                         IpcCmd::ClearCaches => {
-                            state.lock().unwrap().resolved_link_cache.clear();
+                            {
+                                let mut st = state.lock().unwrap();
+                                st.resolved_link_cache.clear();
+                                st.search_cache.clear();
+                            }
                             if let Ok(mut guard) = art_cache().lock() {
                                 guard.0.clear();
                                 guard.1.clear();
                             }
-                            push_event(&proxy, json!({ "type": "status", "text": "Artwork and link caches cleared", "is_err": false }));
+                            push_event(&proxy, json!({ "type": "status", "text": "Artwork, link, and search caches cleared", "is_err": false }));
+                        }
+                        IpcCmd::CheckUpdates { manual } => {
+                            let (upd, repo, mode) = {
+                                let st = state.lock().unwrap();
+                                (
+                                    st.updater.clone(),
+                                    st.config.ui.update_repo.clone(),
+                                    st.config.ui.auto_update_mode.clone(),
+                                )
+                            };
+                            let auto_dl = mode == "auto";
+                            upd.spawn_check_and_maybe_download(repo, auto_dl, manual, proxy.clone());
+                        }
+                        IpcCmd::DownloadUpdate => {
+                            let (upd, repo) = {
+                                let st = state.lock().unwrap();
+                                (st.updater.clone(), st.config.ui.update_repo.clone())
+                            };
+                            upd.spawn_download(repo, proxy.clone());
+                        }
+                        IpcCmd::InstallUpdate => {
+                            let (upd, repo, ready_path) = {
+                                let st = state.lock().unwrap();
+                                (
+                                    st.updater.clone(),
+                                    st.config.ui.update_repo.clone(),
+                                    st.updater.ready_installer_path(),
+                                )
+                            };
+                            if ready_path.is_some() {
+                                prepare_app_exit(&state, true);
+                                *control_flow = ControlFlow::Exit;
+                            } else {
+                                upd.spawn_check_and_maybe_download(repo, true, true, proxy.clone());
+                            }
+                        }
+                        IpcCmd::OpenReleaseUrl { url } => {
+                            if let Err(err) = crate::updater::open_https_url(&url) {
+                                push_event(&proxy, json!({ "type": "status", "text": err, "is_err": true }));
+                            }
                         }
                     }
                 }

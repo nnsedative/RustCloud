@@ -485,6 +485,68 @@
   }
   .status-pill.err { color: var(--negative); }
 
+  .upd-pill {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(var(--accent-rgb), 0.42);
+    background: rgba(var(--accent-rgb), 0.14);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), transform 120ms var(--ease);
+  }
+  .upd-pill:hover {
+    background: rgba(var(--accent-rgb), 0.24);
+    border-color: rgba(var(--accent-rgb), 0.72);
+  }
+  .upd-pill.ready {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .upd-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .upd-pill.ready .upd-pill-dot { background: #ffffff; }
+
+  .upd-progress-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(var(--text-rgb), 0.10);
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .upd-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 160ms linear;
+  }
+  .upd-notes {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(var(--text-rgb), 0.04);
+    border: 1px solid var(--hairline);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.48;
+    max-height: 120px;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+
   .drag-spacer {
     flex: 1;
     min-width: 16px;
@@ -3488,9 +3550,10 @@
           <button id="search-go" class="search-go" type="button" onclick="doSearch()" title="Run Search" aria-label="Run Search">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
           </button>
-          <input id="search-input" type="text" placeholder="Search tracks, people, playlists" onkeydown="if(event.key==='Enter') doSearch()" />
+          <input id="search-input" type="text" placeholder="Search tracks, people, playlists" oninput="onTopSearchInput(this.value)" onkeydown="if(event.key==='Enter') doSearch()" />
         </div>
         <div id="status-pill" class="status-pill"></div>
+        <button id="btn-app-update" class="upd-pill" type="button" onclick="onTopbarUpdateClick()"></button>
         <div class="drag-spacer" onmousedown="sendIpc({type:'win_drag'})" ondblclick="toggleMax()"></div>
         <button id="btn-notifs" class="hdr-ico-btn" onclick="toggleNotificationsPopover(event)" title="Notifications">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -3798,7 +3861,26 @@ const state = {
     font_preset:"studio", font_family:"Instrument Sans", font_weight:400, font_italic:false,
     progress_style:"pill", dynamic_ambient:true, ambient_bg_intensity:1.0,
     ambient_glow_intensity:1.0, ambient_transition_ms:1000,
-    show_quality_badges:true, startup_tab:"home", show_notif_badge:true, show_chat_badge:true
+    show_quality_badges:true, startup_tab:"home", show_notif_badge:true, show_chat_badge:true,
+    discord_rpc:true, discord_hide_paused:false, discord_client_id:"802958833214423081",
+    update_repo:"", auto_update_mode:"auto"
+  },
+  appVersion: "0.1.0",
+  updateState: {
+    status: "idle",
+    current_version: "0.1.0",
+    repo: null,
+    compiled_repo: null,
+    latest_version: null,
+    release_name: null,
+    release_notes: null,
+    html_url: null,
+    asset_name: null,
+    asset_size: 0,
+    downloaded_bytes: 0,
+    progress_pct: 0,
+    downloaded_path: null,
+    error: null
   },
   settingsCategory: "all",
   installedFonts: new Set(),
@@ -3832,8 +3914,10 @@ const state = {
   searchQuery: "",
   searchTab: "all",
   searchLoading: false,
+  searchPartial: false,
   searchError: null,
   searchData: { tracks: [], users: [], playlists: [], albums: [] },
+  searchCache: new Map(),
   profileData: { is_self: false, profile: null, popular: [], tracks: [], playlists: [], albums: [], reposts: [], followings: [] },
   profileTab: "all",
   profileLoading: false,
@@ -4491,13 +4575,129 @@ function toggleMax() {
   sendIpc({ type: "win_maximize" });
 }
 
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_MAX = 32;
+let searchDebounceTimer = null;
+
+function searchCacheKey(q) {
+  const uid = state.user && state.user.id ? state.user.id : 0;
+  return uid + "::" + String(q || "").trim().toLowerCase();
+}
+
+function getCachedSearch(q) {
+  const k = searchCacheKey(q);
+  const hit = state.searchCache.get(k);
+  if (!hit) return null;
+  if (Date.now() - hit.ts >= SEARCH_CACHE_TTL_MS) {
+    state.searchCache.delete(k);
+    return null;
+  }
+  state.searchCache.delete(k);
+  state.searchCache.set(k, hit);
+  return hit;
+}
+
+function putCachedSearch(q, data) {
+  const k = searchCacheKey(q);
+  state.searchCache.delete(k);
+  state.searchCache.set(k, { ts: Date.now(), query: q, data });
+  while (state.searchCache.size > SEARCH_CACHE_MAX) {
+    const oldest = state.searchCache.keys().next().value;
+    if (oldest === undefined) break;
+    state.searchCache.delete(oldest);
+  }
+}
+
+function getLocalSearchMatches(q) {
+  const tokens = String(q || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return { tracks: [], users: [], playlists: [], albums: [] };
+  const matches = hay => tokens.every(tok => hay.includes(tok));
+
+  const tracks = [];
+  const seenT = new Set();
+  const pools = [
+    ["likes", state.likes],
+    ["home_recent", state.home && state.home.recently_played],
+    ["home_more", state.home && state.home.more_like_tracks],
+    ["home_new", state.home && state.home.new_tracks],
+    ["stream", state.stream]
+  ];
+  for (const [srcName, list] of pools) {
+    if (!Array.isArray(list)) continue;
+    for (const t of list) {
+      if (!t || !t.id || seenT.has(t.id)) continue;
+      const hay = `${t.title || ""} ${trackArtist(t) || ""} ${t.genre || ""}`.toLowerCase();
+      if (matches(hay)) {
+        seenT.add(t.id);
+        tracks.push(Object.assign({}, t, { _localSrc: srcName }));
+        if (tracks.length >= 12) break;
+      }
+    }
+    if (tracks.length >= 12) break;
+  }
+
+  const playlists = [];
+  const albums = [];
+  const seenP = new Set();
+  const plPools = [state.playlists, state.home && state.home.suggested_playlists];
+  for (const list of plPools) {
+    if (!Array.isArray(list)) continue;
+    for (const p of list) {
+      if (!p || !p.id || seenP.has(p.id)) continue;
+      const hay = `${p.title || ""} ${p.user_name || ""}`.toLowerCase();
+      if (matches(hay)) {
+        seenP.add(p.id);
+        if (p.is_album) albums.push(p);
+        else playlists.push(p);
+      }
+    }
+  }
+  return {
+    tracks,
+    users: [],
+    playlists: playlists.slice(0, 6),
+    albums: albums.slice(0, 6)
+  };
+}
+
+function onTopSearchInput(val) {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  const q = String(val || "").trim();
+  if (state.tab !== "search" || q.length < 2) return;
+  if (q.toLowerCase() === String(state.searchQuery || "").trim().toLowerCase()) return;
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null;
+    doSearch();
+  }, 280);
+}
+
 function doSearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
   const q = document.getElementById("search-input").value.trim();
   if (!q) return;
   state.userHasNavigated = true;
   state.searchQuery = q;
-  state.searchLoading = true;
   state.searchError = null;
+  const cached = getCachedSearch(q);
+  if (cached) {
+    state.searchLoading = false;
+    state.searchPartial = false;
+    state.searchData = cached.data;
+    state.searchResults = cached.data.tracks || [];
+  } else {
+    const local = getLocalSearchMatches(q);
+    const hasLocal = local.tracks.length || local.playlists.length || local.albums.length;
+    state.searchData = hasLocal ? local : { tracks: [], users: [], playlists: [], albums: [] };
+    state.searchResults = local.tracks || [];
+    state.searchPartial = !!hasLocal;
+    state.searchLoading = true;
+  }
   state.tab = "search";
   setTab("search");
   sendIpc({ type: "search_all", query: q });
@@ -4783,7 +4983,7 @@ function playFromSource(tracks, idx, sourceKey) {
   updateDynamicAmbient(track);
   updateSidebar();
   if (typeof paintVirtualLists === "function") paintVirtualLists(true);
-  const src = sourceKey || activeSourceKey || "queue";
+  const src = (track && track._localSrc) ? track._localSrc : (sourceKey || activeSourceKey || "queue");
   if (src) {
     sendIpc({ type: "play_from_source", source: src, track_id: track.id });
   } else {
@@ -5478,6 +5678,7 @@ function onHexInput(chipEl, key, val) {
 
 function clearAllCaches() {
   state.artColorCache.clear();
+  state.searchCache.clear();
   state.dynamicPalette = null;
   sendIpc({ type: "clear_caches" });
   updateDynamicAmbient(state.currentTrack);
@@ -5511,11 +5712,83 @@ function resetUiDefaults() {
     show_quality_badges: true,
     startup_tab: "home",
     show_notif_badge: true,
-    show_chat_badge: true
+    show_chat_badge: true,
+    discord_rpc: true,
+    discord_hide_paused: false,
+    discord_client_id: "802958833214423081"
   });
   applyUiVars();
   sendIpc({ type: "update_ui_settings", ui: state.ui });
   renderContent();
+}
+
+function formatBytesMb(bytes) {
+  const n = Number(bytes || 0);
+  if (!n) return "0 MB";
+  return (n / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function syncTopbarUpdatePill() {
+  const btn = document.getElementById("btn-app-update");
+  if (!btn) return;
+  const u = state.updateState || {};
+  const st = u.status || "idle";
+  const ver = u.latest_version ? `v${u.latest_version}` : "";
+  if (st === "ready") {
+    btn.className = "upd-pill ready";
+    btn.style.display = "inline-flex";
+    btn.innerHTML = `<span class="upd-pill-dot"></span><span>Update ${esc(ver)} · Restart</span>`;
+    btn.title = "Click to install update and restart RustCloud";
+  } else if (st === "downloading") {
+    btn.className = "upd-pill";
+    btn.style.display = "inline-flex";
+    btn.innerHTML = `<span class="upd-pill-dot"></span><span>Updating ${u.progress_pct || 0}%</span>`;
+    btn.title = "Downloading update in background...";
+  } else if (st === "available") {
+    btn.className = "upd-pill";
+    btn.style.display = "inline-flex";
+    btn.innerHTML = `<span class="upd-pill-dot"></span><span>Update ${esc(ver)}</span>`;
+    btn.title = u.asset_name ? "Click to download and install update" : "Click to open update details";
+  } else {
+    btn.style.display = "none";
+  }
+}
+
+function onTopbarUpdateClick() {
+  const u = state.updateState || {};
+  if (u.status === "ready") {
+    installUpdateNow();
+  } else if (u.status === "available" && u.asset_name) {
+    downloadUpdateNow();
+  } else {
+    state.settingsCategory = "updates";
+    setTab("settings");
+  }
+}
+
+function checkUpdatesNow() {
+  sendIpc({ type: "check_updates", manual: true });
+}
+
+function downloadUpdateNow() {
+  sendIpc({ type: "download_update" });
+}
+
+function installUpdateNow() {
+  sendIpc({ type: "install_update" });
+}
+
+function openUpdateReleasePage() {
+  const u = state.updateState || {};
+  if (u.html_url) sendIpc({ type: "open_release_url", url: u.html_url });
+}
+
+function saveUpdateRepoAndCheck() {
+  const inp = document.getElementById("upd-repo-input");
+  const val = inp ? inp.value.trim() : (state.ui.update_repo || "");
+  state.ui.update_repo = val;
+  sendIpc({ type: "update_ui_settings", ui: state.ui });
+  sendIpc({ type: "check_updates", manual: true });
 }
 
 let fontPreviewObserver = null;
@@ -5796,8 +6069,40 @@ function renderSettings() {
     { id: "library",       label: "Library" },
     { id: "behavior",      label: "Behavior" },
     { id: "notifications", label: "Notifications" },
+    { id: "updates",       label: "Updates" },
     { id: "advanced",      label: "Advanced" }
   ];
+
+  const upd = state.updateState || {};
+  const updSt = upd.status || "idle";
+  const curVer = upd.current_version || state.appVersion || "0.1.0";
+  const newVer = upd.latest_version || "";
+  const effectiveRepoVal = (u.update_repo || "").trim() || upd.repo || upd.compiled_repo || "";
+  const autoMode = u.auto_update_mode || "auto";
+
+  let updDesc = `Installed v${curVer} · automatic GitHub Releases updates`;
+  if (updSt === "checking") updDesc = "Checking GitHub Releases for new version...";
+  else if (updSt === "up_to_date") updDesc = `You are on the latest version (v${curVer})`;
+  else if (updSt === "available") updDesc = upd.asset_name
+    ? `Update v${newVer} is available (${formatBytesMb(upd.asset_size)})`
+    : `Release v${newVer} is available on GitHub`;
+  else if (updSt === "downloading") updDesc = `Downloading v${newVer} · ${upd.progress_pct || 0}% (${formatBytesMb(upd.downloaded_bytes)} / ${formatBytesMb(upd.asset_size)})`;
+  else if (updSt === "ready") updDesc = `Update v${newVer} downloaded and verified — ready to install`;
+  else if (updSt === "error") updDesc = upd.error || "Update check failed";
+  else if (updSt === "unconfigured" || !effectiveRepoVal) updDesc = "Enter owner/repo below (e.g. username/RustCloud) or build from GitHub Actions";
+
+  let updActionBtn = `<button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="checkUpdatesNow()">Check for Updates</button>`;
+  if (updSt === "checking") {
+    updActionBtn = `<button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;opacity:.65" disabled>Checking...</button>`;
+  } else if (updSt === "downloading") {
+    updActionBtn = `<button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;opacity:.75" disabled>Downloading ${upd.progress_pct || 0}%</button>`;
+  } else if (updSt === "ready") {
+    updActionBtn = `<button class="btn-primary" style="height:28px;font-size:12px;padding:0 12px;" onclick="installUpdateNow()">Restart &amp; Update to v${esc(newVer)}</button>`;
+  } else if (updSt === "available") {
+    updActionBtn = upd.asset_name
+      ? `<button class="btn-primary" style="height:28px;font-size:12px;padding:0 12px;" onclick="downloadUpdateNow()">Update to v${esc(newVer)}</button>`
+      : `<button class="btn-primary" style="height:28px;font-size:12px;padding:0 12px;" onclick="openUpdateReleasePage()">Open Release</button>`;
+  }
 
   const acctHtml = state.user ? `
     <div class="pref-row">
@@ -6138,6 +6443,40 @@ function renderSettings() {
             </div>
           </div>
         </div>
+      </section>
+
+      <section class="pref-sec">
+        <div class="pref-label">Discord Rich Presence</div>
+        <div class="pref-group">
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Show playing track in Discord</div>
+              <div class="pref-desc">Display active track, artist, cover art, and live progress timeline in Discord</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.discord_rpc !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('discord_rpc', !(state.ui.discord_rpc !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${(u.discord_rpc !== false)?'':'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Hide status when paused</div>
+              <div class="pref-desc">Clear Discord activity while paused instead of keeping Paused state</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${u.discord_hide_paused?'on':''}" style="cursor:pointer" onclick="updateUi('discord_hide_paused', !state.ui.discord_hide_paused); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${(u.discord_rpc !== false)?'':'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Discord Application ID</div>
+              <div class="pref-desc">Default shows SoundCloud; paste a custom Discord App ID if desired</div>
+            </div>
+            <div class="pref-ctrl">
+              <input class="setting-select" style="width:176px;font-family:var(--font-mono);font-size:11.5px;" type="text" value="${esc(u.discord_client_id || '802958833214423081')}" placeholder="802958833214423081" oninput="updateUi('discord_client_id', this.value)" />
+              <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 10px;" onclick="updateUi('discord_client_id', '802958833214423081'); renderContent()">Default</button>
+            </div>
+          </div>
+        </div>
       </section>` : ""}
 
       ${showSec("notifications") ? `
@@ -6170,6 +6509,50 @@ function renderSettings() {
             <div class="pref-ctrl">
               <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="setTab('notifications')">Open Activity</button>
               <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="markNotificationsSeen()">Mark read</button>
+            </div>
+          </div>
+        </div>
+      </section>` : ""}
+
+      ${showSec("updates") ? `
+      <section class="pref-sec">
+        <div class="pref-label">Updates</div>
+        <div class="pref-group">
+          <div class="pref-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
+              <div class="pref-key">
+                <div class="pref-name">RustCloud v${esc(curVer)} ${newVer && updSt !== "up_to_date" && newVer !== curVer ? `→ v${esc(newVer)}` : ""}</div>
+                <div class="pref-desc" ${updSt === "error" ? 'style="color:var(--negative)"' : ''}>${esc(updDesc)}</div>
+              </div>
+              <div class="pref-ctrl">
+                ${updActionBtn}
+                ${(updSt === "available" || updSt === "ready") && upd.html_url && upd.asset_name ? `<button class="btn-secondary" style="height:28px;font-size:12px;padding:0 10px;" onclick="openUpdateReleasePage()">Notes</button>` : ""}
+              </div>
+            </div>
+            ${(updSt === "downloading" || updSt === "ready") ? `<div class="upd-progress-track"><div class="upd-progress-fill" style="width:${updSt === 'ready' ? 100 : (upd.progress_pct || 0)}%"></div></div>` : ""}
+            ${upd.release_notes && (updSt === "available" || updSt === "downloading" || updSt === "ready") ? `<div class="upd-notes">${esc(upd.release_notes)}</div>` : ""}
+          </div>
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Automatic updates</div>
+              <div class="pref-desc">Auto-download &amp; install when closing, or show Update button only</div>
+            </div>
+            <div class="pref-ctrl">
+              <select class="setting-select" onchange="updateUi('auto_update_mode', this.value); renderContent()">
+                <option value="auto" ${autoMode==='auto'?'selected':''}>Auto-download &amp; install</option>
+                <option value="notify" ${autoMode==='notify'?'selected':''}>Notify with button</option>
+                <option value="off" ${autoMode==='off'?'selected':''}>Manual check only</option>
+              </select>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">GitHub release repository</div>
+              <div class="pref-desc">Repository for releases (owner/repo, e.g. username/RustCloud)</div>
+            </div>
+            <div class="pref-ctrl">
+              <input id="upd-repo-input" class="setting-select" style="width:205px;font-family:var(--font-mono);font-size:11.5px;" type="text" value="${esc(effectiveRepoVal)}" placeholder="owner/RustCloud" onkeydown="if(event.key==='Enter') saveUpdateRepoAndCheck()" />
+              <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 11px;" onclick="saveUpdateRepoAndCheck()">Save &amp; Check</button>
             </div>
           </div>
         </div>
@@ -6497,6 +6880,8 @@ function renderSearch() {
   const users = data.users || [];
   const playlists = data.playlists || [];
   const albums = data.albums || [];
+  const hasAny = tracks.length || users.length || playlists.length || albums.length;
+  const stillFetchingCollections = state.searchLoading || state.searchPartial;
   const tab = state.searchTab || "all";
 
   const tabs = [
@@ -6510,26 +6895,34 @@ function renderSearch() {
   let body = "";
   if (!q) {
     body = `<div class="surface-card empty-panel"><div class="empty-title">Search SoundCloud</div><div class="empty-sub">Enter a query above to search real SoundCloud tracks, artists, playlists, and albums.</div></div>`;
-  } else if (state.searchLoading) {
-    body = `<div class="surface-card empty-panel"><div class="empty-title">Searching "${esc(q)}"...</div><div class="empty-sub">Querying SoundCloud tracks, people, playlists, and albums.</div></div>`;
-  } else if (state.searchError) {
+  } else if (state.searchLoading && !hasAny) {
+    body = `<div class="surface-card empty-panel"><div class="empty-title">Searching "${esc(q)}"...</div><div class="empty-sub">Querying SoundCloud tracks, people, playlists, and albums in parallel.</div></div>`;
+  } else if (state.searchError && !hasAny) {
     body = `<div class="surface-card empty-panel"><div class="empty-title">Search failed</div><div class="empty-sub">${esc(state.searchError)}</div><div style="margin-top:14px;"><button class="btn-secondary" onclick="doSearch()">Retry</button></div></div>`;
   } else if (tab === "tracks") {
     body = tracks.length
       ? renderTrackRows(tracks, "main", "search")
-      : `<div class="surface-card empty-panel"><div class="empty-title">No tracks found</div><div class="empty-sub">No tracks matched "${esc(q)}".</div></div>`;
+      : state.searchLoading
+        ? `<div class="surface-card empty-panel"><div class="empty-title">Searching tracks...</div><div class="empty-sub">Fetching SoundCloud tracks for "${esc(q)}".</div></div>`
+        : `<div class="surface-card empty-panel"><div class="empty-title">No tracks found</div><div class="empty-sub">No tracks matched "${esc(q)}".</div></div>`;
   } else if (tab === "people") {
     body = users.length
       ? `<div class="user-grid">${users.map(u => renderUserCard(u, false)).join("")}</div>`
-      : `<div class="surface-card empty-panel"><div class="empty-title">No people found</div><div class="empty-sub">No SoundCloud profiles matched "${esc(q)}".</div></div>`;
+      : state.searchLoading
+        ? `<div class="surface-card empty-panel"><div class="empty-title">Searching people...</div><div class="empty-sub">Fetching SoundCloud artists for "${esc(q)}".</div></div>`
+        : `<div class="surface-card empty-panel"><div class="empty-title">No people found</div><div class="empty-sub">No SoundCloud profiles matched "${esc(q)}".</div></div>`;
   } else if (tab === "playlists") {
     body = playlists.length
       ? `<div class="card-grid">${playlists.map(renderPlaylistCard).join("")}</div>`
-      : `<div class="surface-card empty-panel"><div class="empty-title">No playlists found</div><div class="empty-sub">No playlists matched "${esc(q)}".</div></div>`;
+      : stillFetchingCollections
+        ? `<div class="surface-card empty-panel"><div class="empty-title">Loading playlists...</div><div class="empty-sub">Fetching playlists matching "${esc(q)}".</div></div>`
+        : `<div class="surface-card empty-panel"><div class="empty-title">No playlists found</div><div class="empty-sub">No playlists matched "${esc(q)}".</div></div>`;
   } else if (tab === "albums") {
     body = albums.length
       ? `<div class="card-grid">${albums.map(renderPlaylistCard).join("")}</div>`
-      : `<div class="surface-card empty-panel"><div class="empty-title">No albums found</div><div class="empty-sub">No albums matched "${esc(q)}".</div></div>`;
+      : stillFetchingCollections
+        ? `<div class="surface-card empty-panel"><div class="empty-title">Loading albums...</div><div class="empty-sub">Fetching albums matching "${esc(q)}".</div></div>`
+        : `<div class="surface-card empty-panel"><div class="empty-title">No albums found</div><div class="empty-sub">No albums matched "${esc(q)}".</div></div>`;
   } else {
     const parts = [];
     if (tracks.length) {
@@ -6537,7 +6930,7 @@ function renderSearch() {
       parts.push(`
         <section class="home-sec">
           <div class="sec-head">
-            <div class="sec-title">Tracks</div>
+            <div class="sec-title">${state.searchLoading ? "Tracks (Library matches)" : "Tracks"}</div>
             ${tracks.length > 8 ? `<button class="btn-secondary" style="height:26px;font-size:12px;padding:0 10px;" onclick="state.searchTab='tracks'; renderContent()">See all ${tracks.length}</button>` : ''}
           </div>
           <div>${topTracks.map((t, i) => {
@@ -6586,16 +6979,32 @@ function renderSearch() {
           <div class="card-grid">${albums.slice(0, 6).map(renderPlaylistCard).join("")}</div>
         </section>`);
     }
+    if (stillFetchingCollections && hasAny) {
+      parts.push(`<div class="page-count" style="margin-top:6px;">${state.searchLoading ? "Fetching full SoundCloud results..." : "Loading playlists & albums..."}</div>`);
+    }
     body = parts.length
       ? parts.join("")
       : `<div class="surface-card empty-panel"><div class="empty-title">No results found</div><div class="empty-sub">Nothing on SoundCloud matched "${esc(q)}".</div></div>`;
+  }
+
+  let countLabel = "";
+  if (q) {
+    if (state.searchLoading) {
+      countLabel = tracks.length || playlists.length || albums.length
+        ? "Library matches · searching SoundCloud..."
+        : "Searching SoundCloud...";
+    } else if (state.searchPartial) {
+      countLabel = `${tracks.length} tracks · ${users.length} people · loading playlists...`;
+    } else {
+      countLabel = `${tracks.length} tracks · ${users.length} people`;
+    }
   }
 
   return `
     <div class="view-wrap">
       <div class="page-header">
         <div class="page-title">${q ? `Results for "${esc(q)}"` : "Search"}</div>
-        <div class="page-count">${q && !state.searchLoading ? `${tracks.length} tracks · ${users.length} people` : ""}</div>
+        <div class="page-count">${countLabel}</div>
       </div>
       ${q ? `<div class="view-tabs">
         ${tabs.map(t => `<button class="view-tab ${tab===t.id?'active':''}" onclick="state.searchTab='${t.id}'; renderContent()">
@@ -8161,6 +8570,7 @@ window.__RC_ON_EVENT__ = function(ev) {
       break;
     case "init_config":
       state.ui = Object.assign(state.ui, ev.ui || {});
+      if (ev.app_version) state.appVersion = ev.app_version;
       if (Array.isArray(ev.installed_fonts)) {
         state.installedFonts = new Set(ev.installed_fonts.map(x => String(x).toLowerCase()));
       }
@@ -8172,11 +8582,23 @@ window.__RC_ON_EVENT__ = function(ev) {
       if (state.volume > 0.0005) state.lastNonZeroVolume = state.volume;
       state.muted = state.volume <= 0.0005;
       syncVolumeSliderUi(state.volume);
+      syncTopbarUpdatePill();
       applyUiVars();
       if (!state.userHasNavigated && state.ui.startup_tab && state.ui.startup_tab !== "home") {
         setTab(state.ui.startup_tab, true);
       } else {
         renderContent();
+      }
+      break;
+    case "update_state":
+      state.updateState = ev;
+      if (ev.current_version) state.appVersion = ev.current_version;
+      syncTopbarUpdatePill();
+      if (state.tab === "settings" && (!document.activeElement || document.activeElement.id !== "upd-repo-input")) {
+        const mc = document.getElementById("main-content");
+        const prevTop = mc ? mc.scrollTop : 0;
+        renderContent();
+        if (mc) mc.scrollTop = prevTop;
       }
       break;
     case "profile":
@@ -8287,25 +8709,47 @@ window.__RC_ON_EVENT__ = function(ev) {
       updateSidebar();
       renderContent();
       break;
-    case "search_results":
-      state.searchLoading = false;
-      state.searchError = null;
-      state.searchQuery = ev.query != null ? ev.query : state.searchQuery;
-      state.searchData = {
+    case "search_results": {
+      const evQ = String(ev.query != null ? ev.query : state.searchQuery || "").trim();
+      const curQ = String(state.searchQuery || "").trim();
+      if (curQ && evQ && evQ.toLowerCase() !== curQ.toLowerCase()) break;
+      const isPartial = !!ev.partial;
+      const prevData = state.searchData || { tracks: [], users: [], playlists: [], albums: [] };
+      const wasCachePainted = !state.searchLoading && !state.searchPartial && !isPartial;
+      const nextData = {
         tracks: ev.tracks || [],
         users: ev.users || [],
-        playlists: ev.playlists || [],
-        albums: ev.albums || []
+        playlists: (ev.playlists && ev.playlists.length) || !isPartial ? (ev.playlists || []) : (prevData.playlists || []),
+        albums: (ev.albums && ev.albums.length) || !isPartial ? (ev.albums || []) : (prevData.albums || [])
       };
-      state.searchResults = state.searchData.tracks;
-      state.tab = "search";
-      renderContent();
-      break;
-    case "search_error":
+      const samePainted = wasCachePainted &&
+        prevData.tracks.length === nextData.tracks.length &&
+        prevData.users.length === nextData.users.length &&
+        prevData.playlists.length === nextData.playlists.length &&
+        prevData.albums.length === nextData.albums.length &&
+        (prevData.tracks[0] ? prevData.tracks[0].id : 0) === (nextData.tracks[0] ? nextData.tracks[0].id : 0);
       state.searchLoading = false;
+      state.searchPartial = isPartial;
+      state.searchError = null;
+      state.searchQuery = evQ || curQ;
+      state.searchData = nextData;
+      state.searchResults = nextData.tracks;
+      if (!isPartial && state.searchQuery) {
+        putCachedSearch(state.searchQuery, nextData);
+      }
+      if (state.tab === "search" && !samePainted) renderContent();
+      break;
+    }
+    case "search_error": {
+      const errQ = String(ev.query || "").trim();
+      const curQ = String(state.searchQuery || "").trim();
+      if (curQ && errQ && errQ.toLowerCase() !== curQ.toLowerCase()) break;
+      state.searchLoading = false;
+      state.searchPartial = false;
       state.searchError = ev.error || "Search failed";
       if (state.tab === "search") renderContent();
       break;
+    }
     case "profile_loaded":
       state.profileLoading = false;
       state.profileData = {
