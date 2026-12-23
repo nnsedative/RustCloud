@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#161513" />
-  <meta name="description" content="RustCloud — нативный десктопный клиент SoundCloud на Rust для Windows и macOS с 10-полосным эквалайзером, кроссфейдом и адаптивным интерфейсом." />
+  <meta name="theme-color" content="#121117" />
+  <meta name="description" content="RustCloud — нативный десктопный клиент SoundCloud на Rust для Windows и macOS с 10-полосным эквалайзером, кроссфейдом и динамическим фоном под обложку." />
   <title>RustCloud — Нативный клиент SoundCloud для Windows и macOS</title>
   <link rel="icon" type="image/png" href="./assets/icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -12,36 +12,24 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" />
   <style>
     :root {
-      --bg-deep: #12110f;
-      --bg: #161513;
-      --surface: #1c1a18;
-      --surface-raised: #262421;
-      --surface-hover: #2d2a26;
-      --text: #efe9de;
-      --text-sec: #aaa398;
-      --text-muted: #8a847a;
-      --hairline: rgba(239, 233, 222, 0.08);
-      --hairline-strong: rgba(239, 233, 222, 0.14);
-      --accent: #ff5c1a;
-      --accent-soft: rgba(255, 92, 26, 0.14);
-      --accent-border: rgba(255, 92, 26, 0.34);
+      --bg-deep: #0d0c11;
+      --bg: #121117;
+      --surface: #181620;
+      --surface-raised: #221f2d;
+      --surface-hover: #292536;
+      --text: #f2eef9;
+      --text-sec: #b5aec2;
+      --text-muted: #8e879c;
+      --hairline: rgba(242, 238, 249, 0.08);
+      --hairline-strong: rgba(242, 238, 249, 0.15);
+      --accent: #a855f7;
+      --accent-soft: rgba(168, 85, 247, 0.12);
+      --accent-border: rgba(168, 85, 247, 0.34);
       --positive: #4cc38a;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
       --font-sans: "Instrument Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-      --container: 1120px;
-
-      /* App preview theme vars (customizable in preview) */
-      --pv-bg: #141311;
-      --pv-sidebar: #100f0d;
-      --pv-card: #1a1816;
-      --pv-raised: #24211e;
-      --pv-text: #efe9de;
-      --pv-sec: #aaa398;
-      --pv-muted: #8a847a;
-      --pv-hairline: rgba(239, 233, 222, 0.08);
-      --pv-accent: #ff5c1a;
-      --pv-ambient: rgba(255, 92, 26, 0.11);
+      --container: 1140px;
     }
 
     *, *::before, *::after {
@@ -68,16 +56,6 @@
       overflow-x: clip;
     }
 
-    .hero-head > *,
-    .dsp-grid > *,
-    .feat-top > *,
-    .feat-bottom > *,
-    .dl-grid > *,
-    .rc-body > *,
-    .rc-dock > * {
-      min-width: 0;
-    }
-
     a {
       color: inherit;
       text-decoration: none;
@@ -99,6 +77,11 @@
       outline-offset: 2px;
     }
 
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
     .mono {
       font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
@@ -112,13 +95,26 @@
       padding-right: 24px;
     }
 
+    .hero-head > *,
+    .showcase-lead > *,
+    .showcase-mid > *,
+    .showcase-tri > *,
+    .dsp-row > *,
+    .feat-grid > *,
+    .dl-grid > *,
+    .dl-card > *,
+    .mac-note,
+    .mac-cmd-row {
+      min-width: 0;
+    }
+
     /* Navigation */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 40;
       height: 64px;
-      background: rgba(22, 21, 19, 0.88);
+      background: rgba(18, 17, 23, 0.86);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--hairline);
@@ -145,13 +141,12 @@
       width: 28px;
       height: 28px;
       border-radius: 8px;
-      display: block;
     }
 
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 24px;
+      gap: 28px;
       color: var(--text-sec);
       font-size: 14px;
     }
@@ -167,7 +162,7 @@
     .nav-actions {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
     }
 
     .lang-switch {
@@ -224,14 +219,14 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      height: 48px;
+      height: 44px;
       padding: 0 20px;
       border-radius: 10px;
       background: var(--text);
       color: var(--bg);
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 500;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
       transition: background-color 150ms var(--ease), transform 120ms var(--ease);
     }
 
@@ -248,20 +243,20 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      height: 48px;
-      padding: 0 20px;
+      height: 44px;
+      padding: 0 16px;
       border-radius: 10px;
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--hairline-strong);
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 500;
       transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease);
     }
 
     .btn-secondary:hover {
       background: var(--surface-raised);
-      border-color: rgba(239, 233, 222, 0.22);
+      border-color: rgba(242, 238, 249, 0.24);
     }
 
     .btn-secondary:active {
@@ -272,6 +267,8 @@
     .hero {
       padding-top: 64px;
       padding-bottom: 80px;
+      background:
+        radial-gradient(64% 48% at 50% 42%, rgba(168, 85, 247, 0.08), transparent 72%);
     }
 
     .hero-head {
@@ -279,32 +276,31 @@
       grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
       gap: 48px;
       align-items: end;
-      margin-bottom: 48px;
+      margin-bottom: 40px;
     }
 
-    .hero-meta-line {
+    .hero-kicker {
       display: inline-flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--text-sec);
       margin-bottom: 16px;
     }
 
-    .live-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 4px;
+    .kicker-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 3px;
       background: var(--accent);
-      display: inline-block;
       flex-shrink: 0;
     }
 
     .hero h1 {
       margin: 0 0 16px;
-      font-size: clamp(36px, 4.4vw, 56px);
-      line-height: 1.05;
+      font-size: clamp(32px, 4.2vw, 52px);
+      line-height: 1.06;
       font-weight: 500;
       letter-spacing: -0.025em;
       color: var(--text);
@@ -312,27 +308,27 @@
 
     .hero-lead {
       margin: 0 0 28px;
-      max-width: 560px;
-      font-size: 18px;
+      max-width: 540px;
+      font-size: 17px;
       line-height: 1.55;
       color: var(--text-sec);
     }
 
-    .hero-cta-row {
+    .hero-actions {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 12px;
     }
 
-    .hero-spec-panel {
+    .hero-meta-card {
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: 14px;
       padding: 20px;
     }
 
-    .hero-spec-row {
+    .meta-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -342,469 +338,98 @@
       font-size: 13px;
     }
 
-    .hero-spec-row:first-child {
+    .meta-row:first-child {
       padding-top: 0;
     }
 
-    .hero-spec-row:last-child {
+    .meta-row:last-child {
       border-bottom: 0;
       padding-bottom: 0;
     }
 
-    .hero-spec-label {
+    .meta-lbl {
       color: var(--text-muted);
     }
 
-    .hero-spec-val {
+    .meta-val {
       font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
       color: var(--text);
       text-align: right;
     }
 
-    /* Interactive App Preview Stage */
-    .stage-wrap {
-      background: var(--bg-deep);
-      border: 1px solid var(--hairline);
-      border-radius: 20px;
-      padding: 20px;
+    /* Hero Real App Screenshot Stage */
+    .hero-stage {
+      position: relative;
+      border-radius: 16px;
+      padding: 12px;
+      background:
+        radial-gradient(75% 70% at 30% 10%, rgba(168, 85, 247, 0.14), transparent 72%),
+        radial-gradient(65% 60% at 85% 85%, rgba(139, 92, 246, 0.10), transparent 75%),
+        var(--bg-deep);
+      border: 1px solid var(--hairline-strong);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.56);
     }
 
-    .stage-toolbar {
+    .hero-shot-btn {
+      display: block;
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(242, 238, 249, 0.08);
+      cursor: zoom-in;
+    }
+
+    .hero-shot-btn img {
+      width: 100%;
+      height: auto;
+      transition: transform 360ms var(--ease);
+    }
+
+    .hero-shot-btn:hover img {
+      transform: scale(1.008);
+    }
+
+    .hero-stage-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 16px;
-      padding: 0 4px;
-    }
-
-    .stage-caption {
+      gap: 12px;
+      padding: 12px 4px 4px;
       font-size: 13px;
-      color: var(--text-sec);
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      color: var(--text-muted);
     }
 
-    .theme-pills {
+    .hero-stage-tabs {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
       gap: 8px;
     }
 
-    .theme-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      height: 32px;
+    .stage-tab {
+      height: 28px;
       padding: 0 12px;
-      border-radius: 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--text-sec);
       background: var(--surface);
       border: 1px solid var(--hairline);
-      color: var(--text-sec);
-      font-size: 12px;
-      transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+      transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
     }
 
-    .theme-chip:hover {
-      background: var(--surface-raised);
+    .stage-tab:hover {
       color: var(--text);
-    }
-
-    .theme-chip.active {
       background: var(--surface-raised);
-      border-color: var(--hairline-strong);
+    }
+
+    .stage-tab.active {
       color: var(--text);
+      background: var(--surface-raised);
+      border-color: var(--accent-border);
     }
 
-    .swatch {
-      width: 10px;
-      height: 10px;
-      border-radius: 4px;
-      display: inline-block;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-    }
-
-    /* Realistic RustCloud Desktop Window Frame */
-    .rc-window {
-      background:
-        radial-gradient(620px 320px at 78% 12%, var(--pv-ambient), transparent 70%),
-        var(--pv-bg);
-      color: var(--pv-text);
-      border: 1px solid var(--pv-hairline);
-      border-radius: 16px;
-      overflow: hidden;
-      transition: background-color 500ms var(--ease), color 300ms var(--ease), border-color 300ms var(--ease);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
-    }
-
-    .rc-titlebar {
-      height: 44px;
-      padding: 0 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--pv-hairline);
-      background: var(--pv-sidebar);
-    }
-
-    .rc-titlebar-left {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-size: 13px;
-      font-weight: 500;
-    }
-
-    .rc-win-controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .rc-win-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 5px;
-      background: var(--pv-raised);
-      border: 1px solid var(--pv-hairline);
-    }
-
-    .rc-body {
-      display: grid;
-      grid-template-columns: 208px minmax(0, 1fr);
-      min-height: 360px;
-    }
-
-    .rc-sidebar {
-      background: var(--pv-sidebar);
-      border-right: 1px solid var(--pv-hairline);
-      padding: 16px 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 16px;
-    }
-
-    .rc-nav-group {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .rc-nav-label {
-      font-size: 12px;
-      color: var(--pv-muted);
-      padding: 8px 8px 4px;
-    }
-
-    .rc-nav-row {
-      height: 32px;
-      padding: 0 8px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 13px;
-      color: var(--pv-sec);
-      transition: background-color 150ms var(--ease), color 150ms var(--ease);
-    }
-
-    .rc-nav-row.active {
-      background: var(--pv-raised);
-      color: var(--pv-text);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    }
-
-    .rc-main {
-      padding: 20px 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .rc-main-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 16px;
-    }
-
-    .rc-main-title {
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: -0.015em;
-    }
-
-    .rc-main-meta {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--pv-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .rc-track-table {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .rc-track-row {
-      width: 100%;
-      height: 52px;
-      padding: 0 12px;
-      border-radius: 10px;
-      display: grid;
-      grid-template-columns: 28px 36px minmax(0, 1.4fr) minmax(0, 0.9fr) 56px;
-      align-items: center;
-      gap: 12px;
-      text-align: left;
-      border: 1px solid transparent;
-      transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
-    }
-
-    .rc-track-row:hover {
-      background: var(--pv-card);
-    }
-
-    .rc-track-row.active {
-      background: var(--pv-raised);
-      border-color: var(--pv-hairline);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
-
-    .rc-idx {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--pv-muted);
-      text-align: center;
-    }
-
-    .rc-track-row.active .rc-idx {
-      color: var(--pv-accent);
-      font-weight: 500;
-    }
-
-    .rc-art {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
-      flex-shrink: 0;
-      overflow: hidden;
-      border: 1px solid var(--pv-hairline);
-    }
-
-    .rc-track-info {
-      min-width: 0;
-    }
-
-    .rc-track-title {
-      font-size: 13px;
-      font-weight: 500;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .rc-track-artist {
-      font-size: 12px;
-      color: var(--pv-sec);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .rc-track-genre {
-      font-size: 12px;
-      color: var(--pv-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .rc-track-dur {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--pv-sec);
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* App Bottom Player Dock (exact signature 3px seekbar) */
-    .rc-dock {
-      background: var(--pv-sidebar);
-      border-top: 1px solid var(--pv-hairline);
-      padding: 12px 20px;
-      display: grid;
-      grid-template-columns: 220px minmax(0, 1fr) 168px;
-      align-items: center;
-      gap: 20px;
-    }
-
-    .rc-now {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-width: 0;
-    }
-
-    .rc-now-art {
-      width: 40px;
-      height: 40px;
-      border-radius: 8px;
-      flex-shrink: 0;
-      border: 1px solid var(--pv-hairline);
-      overflow: hidden;
-    }
-
-    .rc-center-controls {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .rc-transport {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .rc-play-btn {
-      width: 32px;
-      height: 32px;
-      border-radius: 16px;
-      background: var(--pv-text);
-      color: var(--pv-bg);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 120ms var(--ease);
-    }
-
-    .rc-play-btn:active {
-      transform: scale(0.95);
-    }
-
-    .rc-ico-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-      color: var(--pv-sec);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: color 150ms var(--ease), background-color 150ms var(--ease);
-    }
-
-    .rc-ico-btn:hover {
-      color: var(--pv-text);
-      background: var(--pv-card);
-    }
-
-    .seek-row {
-      display: grid;
-      grid-template-columns: 40px minmax(0, 1fr) 40px;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .seek-time {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--pv-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .seek-time.right {
-      text-align: right;
-    }
-
-    .seek-hit {
-      position: relative;
-      height: 20px;
-      display: flex;
-      align-items: center;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .seek-rail {
-      position: relative;
-      width: 100%;
-      height: 3px;
-      border-radius: 2px;
-      background: rgba(138, 132, 122, 0.28);
-    }
-
-    .seek-fill {
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 38%;
-      border-radius: 2px;
-      background: var(--pv-accent);
-      box-shadow: 0 2px 10px var(--pv-ambient);
-    }
-
-    .seek-thumb {
-      position: absolute;
-      top: 50%;
-      left: 38%;
-      width: 8px;
-      height: 8px;
-      border-radius: 4px;
-      background: var(--pv-text);
-      transform: translate(-50%, -50%) scale(0.9);
-      transition: transform 140ms var(--ease);
-    }
-
-    .seek-hit:hover .seek-thumb {
-      transform: translate(-50%, -50%) scale(1.35);
-    }
-
-    .seek-tooltip {
-      position: absolute;
-      bottom: 24px;
-      transform: translateX(-50%);
-      padding: 2px 6px;
-      border-radius: 4px;
-      background: var(--pv-raised);
-      border: 1px solid var(--pv-hairline);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--pv-text);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 120ms var(--ease);
-    }
-
-    .seek-hit:hover .seek-tooltip {
-      opacity: 1;
-    }
-
-    .rc-vol {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .rc-eq-mini {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--pv-sec);
-      padding: 4px 8px;
-      border-radius: 6px;
-      background: var(--pv-card);
-      border: 1px solid var(--pv-hairline);
-    }
-
-    /* Sections */
+    /* Section chrome */
     .section {
       padding-top: 80px;
       padding-bottom: 80px;
@@ -829,7 +454,7 @@
 
     .sec-title {
       margin: 0;
-      font-size: clamp(28px, 3vw, 36px);
+      font-size: clamp(26px, 2.8vw, 34px);
       line-height: 1.15;
       font-weight: 500;
       letter-spacing: -0.02em;
@@ -839,15 +464,151 @@
       margin: 0;
       max-width: 440px;
       font-size: 15px;
+      line-height: 1.55;
       color: var(--text-sec);
     }
 
-    /* DSP / Equalizer & Crossfade Section */
-    .dsp-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    /* Real Application Editorial Showcase (6 views) */
+    .showcase-stack {
+      display: flex;
+      flex-direction: column;
       gap: 24px;
-      align-items: stretch;
+    }
+
+    .showcase-lead {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 16px;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.75fr);
+      gap: 24px;
+      align-items: center;
+      transition: border-color 200ms var(--ease);
+    }
+
+    .showcase-lead:hover {
+      border-color: var(--hairline-strong);
+    }
+
+    .showcase-mid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .showcase-tri {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
+    }
+
+    .shot-card:hover {
+      border-color: var(--hairline-strong);
+      background: #1b1925;
+    }
+
+    .shot-frame {
+      display: block;
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(242, 238, 249, 0.08);
+      background: var(--bg-deep);
+      cursor: zoom-in;
+      aspect-ratio: 16 / 10;
+    }
+
+    .shot-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top left;
+      transition: transform 320ms var(--ease);
+    }
+
+    .shot-card:hover .shot-frame img,
+    .showcase-lead:hover .shot-frame img {
+      transform: scale(1.018);
+    }
+
+    .shot-meta-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+
+    .shot-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+
+    .shot-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .shot-desc {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--text-sec);
+    }
+
+    .lead-copy {
+      padding: 8px 4px;
+    }
+
+    .lead-copy .shot-title {
+      font-size: 20px;
+      margin-bottom: 8px;
+    }
+
+    .lead-points {
+      margin: 16px 0 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-sec);
+    }
+
+    .lead-points li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lead-points svg {
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* Feature Architecture Section (9 prioritized features) */
+    .dsp-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 24px;
+      margin-bottom: 24px;
     }
 
     .panel {
@@ -855,30 +616,42 @@
       border: 1px solid var(--hairline);
       border-radius: 16px;
       padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
     }
 
-    .panel-top {
+    .panel-head {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 20px;
     }
 
     .panel-title {
       margin: 0;
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 500;
+      letter-spacing: -0.01em;
     }
 
-    .eq-preset-bar {
+    .panel-sub {
+      margin: 8px 0 0;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--text-sec);
+    }
+
+    .curve-bar {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 8px;
     }
 
-    .eq-btn {
+    .pill-btn {
       height: 32px;
       padding: 0 12px;
       border-radius: 8px;
@@ -889,66 +662,25 @@
       transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
     }
 
-    .eq-btn:hover {
+    .pill-btn:hover {
       color: var(--text);
       background: var(--surface-raised);
     }
 
-    .eq-btn.active {
+    .pill-btn.active {
       color: var(--text);
       background: var(--surface-raised);
       border-color: var(--accent-border);
     }
 
-    .eq-chart-box {
-      background: var(--bg-deep);
-      border: 1px solid var(--hairline);
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 20px;
-    }
-
-    .eq-svg {
-      width: 100%;
-      height: 196px;
-      display: block;
-    }
-
-    .eq-bands-row {
-      display: grid;
-      grid-template-columns: repeat(10, minmax(0, 1fr));
-      gap: 8px;
-      margin-top: 12px;
-      text-align: center;
-    }
-
-    .eq-band-cell {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .eq-band-db {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .eq-band-hz {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .xfade-box {
+    .xfade-stage {
       background: var(--bg-deep);
       border: 1px solid var(--hairline);
       border-radius: 12px;
       padding: 16px;
     }
 
-    .xfade-controls {
+    .xfade-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -957,76 +689,20 @@
       margin-bottom: 12px;
     }
 
-    .xfade-range-wrap {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-      font-size: 13px;
-      color: var(--text-sec);
-      max-width: 100%;
-    }
-
     input[type="range"].rc-range {
       accent-color: var(--accent);
-      width: 120px;
+      width: 128px;
       max-width: 100%;
       cursor: pointer;
     }
 
-    .spec-list {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .spec-item {
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--hairline);
-    }
-
-    .spec-item:last-child {
-      padding-bottom: 0;
-      border-bottom: 0;
-    }
-
-    .spec-item-head {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 15px;
-      font-weight: 500;
-      margin-bottom: 4px;
-    }
-
-    .spec-item-head svg {
-      color: var(--text-sec);
-      flex-shrink: 0;
-    }
-
-    .spec-item-body {
-      margin: 0;
-      padding-left: 26px;
-      font-size: 14px;
-      color: var(--text-sec);
-      line-height: 1.5;
-    }
-
-    /* Feature Bento Grid (Asymmetric) */
-    .feat-top {
-      display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
-      gap: 24px;
-      margin-bottom: 24px;
-    }
-
-    .feat-bottom {
+    .feat-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 24px;
     }
 
-    .feat-card {
+    .feat-item {
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: 16px;
@@ -1037,74 +713,68 @@
       gap: 16px;
     }
 
-    .feat-card h3 {
+    .feat-ico {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--surface-raised);
+      border: 1px solid var(--hairline);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    .feat-item h3 {
       margin: 0 0 8px;
-      font-size: 18px;
+      font-size: 16px;
       font-weight: 500;
       letter-spacing: -0.01em;
     }
 
-    .feat-card p {
+    .feat-item p {
       margin: 0;
       font-size: 14px;
-      color: var(--text-sec);
       line-height: 1.55;
-    }
-
-    .mini-feed {
-      background: var(--bg-deep);
-      border: 1px solid var(--hairline);
-      border-radius: 12px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .mini-feed-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: var(--surface);
-      font-size: 13px;
-    }
-
-    .kbd-table {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .kbd-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 8px 0;
-      border-bottom: 1px solid var(--hairline);
-      font-size: 14px;
       color: var(--text-sec);
     }
 
-    .kbd-row:last-child {
-      border-bottom: 0;
-      padding-bottom: 0;
+    .feat-foot {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .kbd-mini {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .kbd-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-sec);
     }
 
     kbd {
       font-family: var(--font-mono);
-      font-size: 12px;
-      padding: 4px 8px;
+      font-size: 11px;
+      padding: 3px 6px;
       border-radius: 6px;
       background: var(--bg-deep);
       border: 1px solid var(--hairline-strong);
       color: var(--text);
     }
 
-    /* Install / Download Section */
+    /* Download Section */
     .dl-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1123,7 +793,7 @@
     }
 
     .dl-card.featured {
-      border-color: var(--hairline-strong);
+      border-color: var(--accent-border);
     }
 
     .dl-head {
@@ -1182,15 +852,6 @@
       color: var(--positive);
       flex-shrink: 0;
       margin-top: 4px;
-    }
-
-    .dl-card > *,
-    .mac-note,
-    .mac-cmd-row,
-    .mini-feed,
-    .panel > *,
-    .feat-card > * {
-      min-width: 0;
     }
 
     .mac-note {
@@ -1292,31 +953,60 @@
       color: var(--text);
     }
 
+    /* Lightbox Modal */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(10, 9, 14, 0.90);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox-inner {
+      width: 100%;
+      max-width: 1120px;
+      background: var(--surface);
+      border: 1px solid var(--hairline-strong);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72);
+    }
+
+    .lightbox-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+
+    .lightbox-img {
+      width: 100%;
+      height: auto;
+      max-height: 78vh;
+      object-fit: contain;
+      border-radius: 10px;
+      border: 1px solid var(--hairline);
+    }
+
     /* Responsive */
     @media (max-width: 960px) {
       .hero-head,
-      .dsp-grid,
-      .feat-top,
-      .feat-bottom,
+      .showcase-lead,
+      .showcase-mid,
+      .showcase-tri,
+      .dsp-row,
+      .feat-grid,
       .dl-grid {
         grid-template-columns: minmax(0, 1fr);
-      }
-
-      .rc-body {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .rc-sidebar {
-        display: none;
-      }
-
-      .rc-dock {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 12px;
-      }
-
-      .rc-vol {
-        justify-content: space-between;
       }
     }
 
@@ -1344,38 +1034,19 @@
         padding-bottom: 48px;
       }
 
+      .hero-head {
+        gap: 24px;
+        margin-bottom: 24px;
+      }
+
       .hero h1 {
         font-size: 28px;
         line-height: 1.1;
       }
 
-      .hero-head {
-        gap: 24px;
-        margin-bottom: 32px;
-      }
-
-      .panel,
-      .feat-card,
-      .dl-card {
-        padding: 16px;
-      }
-
-      .eq-chart-box,
-      .xfade-box {
-        padding: 12px;
-      }
-
-      .rc-dock {
-        padding: 12px;
-      }
-
-      .hero-spec-row {
-        flex-wrap: wrap;
-        gap: 4px 12px;
-      }
-
-      .hero-spec-val {
-        text-align: left;
+      .hero-stage {
+        padding: 8px;
+        border-radius: 12px;
       }
 
       .section {
@@ -1383,26 +1054,21 @@
         padding-bottom: 48px;
       }
 
-      .stage-wrap {
-        padding: 12px;
-      }
-
-      .rc-main {
+      .showcase-lead,
+      .shot-card,
+      .panel,
+      .feat-item,
+      .dl-card {
         padding: 16px;
       }
 
-      .rc-track-row {
-        grid-template-columns: 20px 32px minmax(0, 1fr) 44px;
-        padding: 0 8px;
-        gap: 8px;
+      .meta-row {
+        flex-wrap: wrap;
+        gap: 4px 12px;
       }
 
-      .rc-track-genre {
-        display: none;
-      }
-
-      .eq-bands-row {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+      .meta-val {
+        text-align: left;
       }
 
       .sha-line {
@@ -1420,8 +1086,7 @@
       </a>
 
       <nav class="nav-links" aria-label="Навигация">
-        <a href="#preview" data-i18n="nav_preview">Интерфейс</a>
-        <a href="#audio" data-i18n="nav_audio">Звук и EQ</a>
+        <a href="#showcase" data-i18n="nav_showcase">Интерфейс</a>
         <a href="#features" data-i18n="nav_features">Возможности</a>
         <a href="#download" data-i18n="nav_install">Скачать</a>
       </nav>
@@ -1431,7 +1096,7 @@
           <button type="button" class="lang-btn active" data-lang="ru">RU</button>
           <button type="button" class="lang-btn" data-lang="en">EN</button>
         </div>
-        <a class="btn-nav" href="#download" id="nav-dl-btn" data-i18n="nav_cta">Скачать</a>
+        <a class="btn-nav" href="#download" data-i18n="nav_cta">Скачать</a>
       </div>
     </div>
   </header>
@@ -1442,21 +1107,21 @@
       <div class="wrap">
         <div class="hero-head">
           <div>
-            <div class="hero-meta-line">
-              <span class="live-dot" aria-hidden="true"></span>
-              <span id="hero-rel-label" class="mono">RustCloud 0.1.5 · Windows &amp; macOS</span>
+            <div class="hero-kicker">
+              <span class="kicker-dot" aria-hidden="true"></span>
+              <span id="hero-rel-label">RustCloud 0.1.5 · Windows &amp; macOS</span>
             </div>
-            <h1 data-i18n="hero_title">Нативный плеер SoundCloud на Rust без тяжёлого браузера</h1>
+            <h1 data-i18n="hero_title">Нативный плеер SoundCloud для рабочего стола</h1>
             <p class="hero-lead" data-i18n="hero_lead">
-              Прямое декодирование аудио через symphonia и cpal, 10-полосный эквалайзер с кроссфейдом и адаптивный Liquid Glass интерфейс под цвет обложки.
+              Десктопное приложение на Rust с прямым декодированием звука, 10-полосным эквалайзером, кроссфейдом и фоном, который подстраивается под обложку трека.
             </p>
-            <div class="hero-cta-row">
+            <div class="hero-actions">
               <a class="btn-primary" id="hero-primary-btn" href="#download">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span id="hero-primary-label">Скачать для Windows</span>
+                <span id="hero-primary-label">Скачать для Windows (0.1.5)</span>
               </a>
               <a class="btn-secondary" id="hero-secondary-btn" href="#download">
-                <span id="hero-secondary-label">macOS Universal (.dmg)</span>
+                <span id="hero-secondary-label">macOS Universal .dmg (5.70 MB)</span>
               </a>
               <a class="btn-secondary" href="https://github.com/nnsedative/RustCloud" target="_blank" rel="noopener noreferrer">
                 <span>GitHub</span>
@@ -1464,361 +1129,341 @@
             </div>
           </div>
 
-          <aside class="hero-spec-panel" aria-label="Сведения о сборке">
-            <div class="hero-spec-row">
-              <span class="hero-spec-label" data-i18n="spec_ver_lbl">Актуальная версия</span>
-              <span class="hero-spec-val" id="spec-ver">0.1.5</span>
+          <aside class="hero-meta-card" aria-label="Сведения о сборке">
+            <div class="meta-row">
+              <span class="meta-lbl" data-i18n="spec_ver_lbl">Версия</span>
+              <span class="meta-val" id="spec-ver">0.1.5</span>
             </div>
-            <div class="hero-spec-row">
-              <span class="hero-spec-label" data-i18n="spec_tag_lbl">Релиз на GitHub</span>
-              <span class="hero-spec-val" id="spec-tag">v0.1.3.2</span>
+            <div class="meta-row">
+              <span class="meta-lbl" data-i18n="spec_tag_lbl">Релиз</span>
+              <span class="meta-val" id="spec-tag">v0.1.3.2</span>
             </div>
-            <div class="hero-spec-row">
-              <span class="hero-spec-label" data-i18n="spec_dsp_lbl">Аудиотракт</span>
-              <span class="hero-spec-val">symphonia · cpal · biquad</span>
+            <div class="meta-row">
+              <span class="meta-lbl" data-i18n="spec_dsp_lbl">Аудиотракт</span>
+              <span class="meta-val">symphonia · cpal · biquad</span>
             </div>
-            <div class="hero-spec-row">
-              <span class="hero-spec-label" data-i18n="spec_win_lbl">Установщик Windows</span>
-              <span class="hero-spec-val" id="spec-win-size">3.69 MB</span>
+            <div class="meta-row">
+              <span class="meta-lbl">Windows Setup</span>
+              <span class="meta-val" id="spec-win-size">3.69 MB</span>
             </div>
-            <div class="hero-spec-row">
-              <span class="hero-spec-label" data-i18n="spec_mac_lbl">Пакет macOS</span>
-              <span class="hero-spec-val" id="spec-mac-size">5.70 MB (arm64 + x64)</span>
+            <div class="meta-row">
+              <span class="meta-lbl">macOS Universal</span>
+              <span class="meta-val" id="spec-mac-size">5.70 MB</span>
             </div>
           </aside>
         </div>
 
-        <!-- Interactive Desktop App Preview -->
-        <div class="stage-wrap" id="preview">
-          <div class="stage-toolbar">
-            <div class="stage-caption">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-              <span data-i18n="preview_hint">Интерактивный макет окна: выбери тему, трек или перемотай таймлайн</span>
-            </div>
-            <div class="theme-pills" role="group" aria-label="Темы интерфейса">
-              <button type="button" class="theme-chip active" data-theme="espresso">
-                <span class="swatch" style="background:#ff5c1a"></span>Warm Espresso
-              </button>
-              <button type="button" class="theme-chip" data-theme="ink">
-                <span class="swatch" style="background:#60a5fa"></span>Ink Console
-              </button>
-              <button type="button" class="theme-chip" data-theme="violet">
-                <span class="swatch" style="background:#a855f7"></span>Plum Slate
-              </button>
-              <button type="button" class="theme-chip" data-theme="light">
-                <span class="swatch" style="background:#e54d17"></span>Warm Paper
-              </button>
-            </div>
-          </div>
-
-          <div class="rc-window" id="rc-window">
-            <div class="rc-titlebar">
-              <div class="rc-titlebar-left">
-                <img src="./assets/icon.png" alt="" width="18" height="18" style="border-radius:4px;" />
-                <span>RustCloud</span>
-                <span class="mono" style="font-size:11px;color:var(--pv-muted);" id="pv-ver-badge">0.1.5</span>
-              </div>
-              <div class="rc-win-controls" aria-hidden="true">
-                <span class="rc-win-dot"></span>
-                <span class="rc-win-dot"></span>
-                <span class="rc-win-dot"></span>
-              </div>
-            </div>
-
-            <div class="rc-body">
-              <aside class="rc-sidebar">
-                <div class="rc-nav-group">
-                  <div class="rc-nav-label" data-i18n="pv_nav_main">Обзор</div>
-                  <div class="rc-nav-row active">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-                    <span>Home</span>
-                  </div>
-                  <div class="rc-nav-row">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-                    <span data-i18n="pv_nav_likes">Лайки</span>
-                  </div>
-                  <div class="rc-nav-row">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                    <span data-i18n="pv_nav_playlists">Плейлисты</span>
-                  </div>
-                  <div class="rc-nav-row">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                    <span data-i18n="pv_nav_messages">Сообщения</span>
-                  </div>
-                </div>
-                <div class="rc-nav-group">
-                  <div class="rc-nav-row">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-                    <span data-i18n="pv_nav_settings">Настройки</span>
-                  </div>
-                </div>
-              </aside>
-
-              <div class="rc-main">
-                <div class="rc-main-head">
-                  <div class="rc-main-title" data-i18n="pv_queue_title">Недавние и лайки</div>
-                  <div class="rc-main-meta">Equal Power 4.0s · biquad 10-band</div>
-                </div>
-
-                <div class="rc-track-table" id="pv-track-list"></div>
-              </div>
-            </div>
-
-            <div class="rc-dock">
-              <div class="rc-now">
-                <div class="rc-now-art" id="pv-now-art"></div>
-                <div class="rc-track-info">
-                  <div class="rc-track-title" id="pv-now-title">Midnight Signal (Club Dub)</div>
-                  <div class="rc-track-artist" id="pv-now-artist">Kuroi Tape · Deep House</div>
-                </div>
-              </div>
-
-              <div class="rc-center-controls">
-                <div class="rc-transport">
-                  <button type="button" class="rc-ico-btn" id="pv-prev" aria-label="Предыдущий трек">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-                  </button>
-                  <button type="button" class="rc-play-btn" id="pv-play" aria-label="Пауза / Воспроизведение">
-                    <svg id="pv-play-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                  </button>
-                  <button type="button" class="rc-ico-btn" id="pv-next" aria-label="Следующий трек">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-                  </button>
-                </div>
-
-                <div class="seek-row">
-                  <span class="seek-time" id="pv-pos">01:42</span>
-                  <div class="seek-hit" id="pv-seek-hit" role="slider" aria-label="Прогресс трека" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42" tabindex="0">
-                    <div class="seek-tooltip" id="pv-seek-tip">01:42</div>
-                    <div class="seek-rail">
-                      <div class="seek-fill" id="pv-seek-fill"></div>
-                      <div class="seek-thumb" id="pv-seek-thumb"></div>
-                    </div>
-                  </div>
-                  <span class="seek-time right" id="pv-dur">03:58</span>
-                </div>
-              </div>
-
-              <div class="rc-vol">
-                <span class="rc-eq-mini" id="pv-ambient-label">Accent #ff5c1a</span>
-                <span class="mono" style="font-size:11px;color:var(--pv-sec);">72%</span>
-              </div>
+        <!-- Real Windows App Centerpiece Screenshot -->
+        <div class="hero-stage">
+          <button type="button" class="hero-shot-btn" id="hero-shot-btn" aria-label="Увеличить скриншот RustCloud">
+            <img id="hero-shot-img" src="./assets/shots/home.png" alt="RustCloud 0.1.5 Windows desktop window showing Home recommendations, sidebar playlists, and active playback dock" width="1280" height="800" />
+          </button>
+          <div class="hero-stage-bar">
+            <span id="hero-shot-caption" data-i18n="hero_shot_cap">Настоящий интерфейс RustCloud 0.1.5 для Windows с размытием Acrylic и динамической подсветкой от обложки</span>
+            <div class="hero-stage-tabs" role="group" aria-label="Выбрать экран в предпросмотре">
+              <button type="button" class="stage-tab active" data-hero-view="home" data-i18n="tab_home">Home</button>
+              <button type="button" class="stage-tab" data-hero-view="now" data-i18n="tab_now">Now Playing</button>
+              <button type="button" class="stage-tab" data-hero-view="library" data-i18n="tab_lib">Library</button>
+              <button type="button" class="stage-tab" data-hero-view="eq" data-i18n="tab_eq">Equalizer</button>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Audio Engine, EQ & Crossfade Section -->
-    <section class="section" id="audio">
+    <!-- Section 2: Real Application Showcase -->
+    <section class="section" id="showcase">
       <div class="wrap">
         <div class="sec-head">
           <div>
-            <div class="sec-kicker">DSP · 32 Hz – 16 kHz</div>
-            <h2 class="sec-title" data-i18n="audio_title">Собственный аудиотракт на Rust</h2>
+            <div class="sec-kicker">RustCloud 0.1.5 · Desktop UI</div>
+            <h2 class="sec-title" data-i18n="sc_title">Шесть ключевых экранов приложения</h2>
           </div>
-          <p class="sec-desc" data-i18n="audio_desc">
-            Никакого браузерного Audio-тега: потоки HLS, MP3 и AAC декодируются напрямую в нативном потоке с запасом по громкости и плавным наложением треков.
+          <p class="sec-desc" data-i18n="sc_desc">
+            Никаких выдуманных рендеров: каждый скриншот снят из реального интерфейса RustCloud. Нажмите на любой экран для детального просмотра.
           </p>
         </div>
 
-        <div class="dsp-grid">
-          <div class="panel">
-            <div class="panel-top">
-              <h3 class="panel-title" data-i18n="eq_panel_title">10-полосный графический эквалайзер</h3>
-              <div class="eq-preset-bar" role="group" aria-label="Пресеты эквалайзера">
-                <button type="button" class="eq-btn" data-eq="flat">Flat</button>
-                <button type="button" class="eq-btn active" data-eq="warm">Warm Bass</button>
-                <button type="button" class="eq-btn" data-eq="club">Club</button>
-                <button type="button" class="eq-btn" data-eq="vocal">Vocal</button>
-                <button type="button" class="eq-btn" data-eq="night">Late Night</button>
+        <div class="showcase-stack">
+          <!-- Tier 1: Lead Editorial Spotlight (Now Playing) -->
+          <article class="showcase-lead">
+            <button type="button" class="shot-frame" data-lightbox="./assets/shots/now.png" data-lb-key="now">
+              <img src="./assets/shots/now.png" alt="RustCloud Now Playing interface with split artwork panel, Up Next queue, and track comments" width="1280" height="800" loading="lazy" />
+            </button>
+            <div class="lead-copy">
+              <div class="shot-meta-row">
+                <h3 class="shot-title" data-i18n="sc_now_t">Экран Now Playing</h3>
+                <span class="shot-tag">Up Next · Comments</span>
               </div>
+              <p class="shot-desc" data-i18n="sc_now_d">
+                Разделённый экран текущего трека: крупная обложка, таймлайн с точным бегунком, привязанные ко времени комментарии SoundCloud и живая очередь воспроизведения справа.
+              </p>
+              <ul class="lead-points">
+                <li>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span data-i18n="sc_now_p1">Динамическая подсветка интерфейса под цвет обложки</span>
+                </li>
+                <li>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span data-i18n="sc_now_p2">Кнопка «Поделиться» с отправкой карточки трека в чат</span>
+                </li>
+                <li>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span data-i18n="sc_now_p3">Переключение между очередью Up Next и комментариями</span>
+                </li>
+              </ul>
             </div>
+          </article>
 
-            <div class="eq-chart-box">
-              <svg class="eq-svg" id="eq-svg" viewBox="0 0 640 196" preserveAspectRatio="none" aria-label="АЧХ эквалайзера"></svg>
-              <div class="eq-bands-row" id="eq-bands-row"></div>
-            </div>
-
-            <div class="xfade-box">
-              <div class="xfade-controls">
-                <div>
-                  <span style="font-size:14px;font-weight:500;" data-i18n="xfade_title">Двухдековый кроссфейд</span>
-                  <span class="mono" style="font-size:12px;color:var(--text-muted);margin-left:8px;" id="xfade-readout">Equal Power · 4.0 s</span>
+          <!-- Tier 2: 2 Medium Cards (Home + Music Library) -->
+          <div class="showcase-mid">
+            <article class="shot-card">
+              <button type="button" class="shot-frame" data-lightbox="./assets/shots/home.png" data-lb-key="home">
+                <img src="./assets/shots/home.png" alt="RustCloud Home screen with personalized recommendations, recently played tracks, and suggested playlists" width="1280" height="800" loading="lazy" />
+              </button>
+              <div>
+                <div class="shot-meta-row">
+                  <h3 class="shot-title" data-i18n="sc_home_t">Главная страница Home</h3>
+                  <span class="shot-tag">Feed &amp; Discovery</span>
                 </div>
-                <div class="xfade-range-wrap">
-                  <button type="button" class="eq-btn active" data-curve="equal_power">Equal Power</button>
-                  <button type="button" class="eq-btn" data-curve="linear">Linear</button>
-                  <input type="range" class="rc-range" id="xfade-slider" min="1" max="12" step="0.5" value="4" aria-label="Длительность кроссфейда в секундах" />
-                </div>
+                <p class="shot-desc" data-i18n="sc_home_d">
+                  Персональные подборки More of what you like, история Recently Played со ссылками на исходные плейлисты и ленты рекомендованных артистов.
+                </p>
               </div>
-              <svg width="100%" height="72" viewBox="0 0 600 72" preserveAspectRatio="none" id="xfade-svg" aria-label="Кривая кроссфейда"></svg>
-            </div>
+            </article>
+
+            <article class="shot-card">
+              <button type="button" class="shot-frame" data-lightbox="./assets/shots/library.png" data-lb-key="library">
+                <img src="./assets/shots/library.png" alt="RustCloud Liked Tracks music library with virtualized track rows and quality badges" width="1280" height="800" loading="lazy" />
+              </button>
+              <div>
+                <div class="shot-meta-row">
+                  <h3 class="shot-title" data-i18n="sc_lib_t">Медиатека и лайки</h3>
+                  <span class="shot-tag">1200+ Liked Tracks</span>
+                </div>
+                <p class="shot-desc" data-i18n="sc_lib_d">
+                  Курсорная подгрузка всей библиотеки лайков и плейлистов, моментальная фильтрация по списку, значки качества AAC/MP3 и выделение играющего трека.
+                </p>
+              </div>
+            </article>
           </div>
 
-          <div class="panel spec-list">
-            <div class="spec-item">
-              <div class="spec-item-head">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                <span data-i18n="dsp_1_t">Потоковое декодирование без пауз</span>
+          <!-- Tier 3: 3 Editorial Cards (Search + Settings + Profile) -->
+          <div class="showcase-tri">
+            <article class="shot-card">
+              <button type="button" class="shot-frame" data-lightbox="./assets/shots/search.png" data-lb-key="search">
+                <img src="./assets/shots/search.png" alt="RustCloud Search results showing tracks, artists, playlists, and category tabs" width="1280" height="800" loading="lazy" />
+              </button>
+              <div>
+                <div class="shot-meta-row">
+                  <h3 class="shot-title" data-i18n="sc_src_t">Быстрый поиск</h3>
+                  <span class="shot-tag">Parallel gzip</span>
+                </div>
+                <p class="shot-desc" data-i18n="sc_src_d">
+                  Параллельный поиск по трекам, людям, плейлистам и альбомам с локальным кэшированием и мгновенными совпадениями из медиатеки.
+                </p>
               </div>
-              <p class="spec-item-body" data-i18n="dsp_1_d">
-                Буфер воспроизводится в формате PCM i16 с фиксацией ожидаемой длительности трека, чтобы перемотка по HLS-потоку срабатывала точно.
-              </p>
-            </div>
+            </article>
 
-            <div class="spec-item">
-              <div class="spec-item-head">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-                <span data-i18n="dsp_2_t">Preamp и Auto Headroom</span>
+            <article class="shot-card">
+              <button type="button" class="shot-frame" data-lightbox="./assets/shots/settings.png" data-lb-key="settings">
+                <img src="./assets/shots/settings.png" alt="RustCloud Settings screen showing audio output device, seekbar styles, and crossfade controls" width="1280" height="800" loading="lazy" />
+              </button>
+              <div>
+                <div class="shot-meta-row">
+                  <h3 class="shot-title" data-i18n="sc_set_t">Настройки</h3>
+                  <span class="shot-tag">Audio &amp; Theme</span>
+                </div>
+                <p class="shot-desc" data-i18n="sc_set_d">
+                  Выбор аудиоустройства вывода, 4 стиля полосы прогресса, параметры кроссфейда, палитры Liquid Glass, менеджер шрифтов и раздел обновлений.
+                </p>
               </div>
-              <p class="spec-item-body" data-i18n="dsp_2_d">
-                Мягкий лимитер автоматически компенсирует пиковый прирост эквалайзера на басах и предохраняет микс от клиппинга при наложении двух треков.
-              </p>
-            </div>
+            </article>
 
-            <div class="spec-item">
-              <div class="spec-item-head">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-                <span data-i18n="dsp_3_t">Логарифмическая кривая громкости</span>
+            <article class="shot-card">
+              <button type="button" class="shot-frame" data-lightbox="./assets/shots/profile.png" data-lb-key="profile">
+                <img src="./assets/shots/profile.png" alt="RustCloud User profile view with stats banner, track tabs, and Popular Tracks" width="1280" height="800" loading="lazy" />
+              </button>
+              <div>
+                <div class="shot-meta-row">
+                  <h3 class="shot-title" data-i18n="sc_prof_t">Профиль пользователя</h3>
+                  <span class="shot-tag">Tracks &amp; Follow</span>
+                </div>
+                <p class="shot-desc" data-i18n="sc_prof_d">
+                  Страница своего профиля или артиста со статистикой подписчиков, вкладками треков/альбомов/репостов и редактированием данных аккаунта.
+                </p>
               </div>
-              <p class="spec-item-body" data-i18n="dsp_3_d">
-                Плавное нарастание звука на первых процентах громкости, прокрутка колесом мыши и выбор любого аудиовыхода без перезапуска трека.
-              </p>
-            </div>
-
-            <div class="spec-item">
-              <div class="spec-item-head">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-                <span data-i18n="dsp_4_t">Кроссфейд при переходе и пропуске</span>
-              </div>
-              <p class="spec-item-body" data-i18n="dsp_4_d">
-                Настраивается от 1 до 12 секунд с выбором кривой Equal Power или Linear и опциональным плавным затуханием при ручном переключении.
-              </p>
-            </div>
+            </article>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Core Capabilities & Shortcuts -->
+    <!-- Section 3: Prioritized Feature Architecture -->
     <section class="section" id="features">
       <div class="wrap">
         <div class="sec-head">
           <div>
-            <div class="sec-kicker">SoundCloud + Native Shell</div>
-            <h2 class="sec-title" data-i18n="feat_title">Всё привычное из SoundCloud в одном окне</h2>
+            <div class="sec-kicker">Architecture &amp; Capabilities</div>
+            <h2 class="sec-title" data-i18n="feat_title">Звук и управление без лишних компромиссов</h2>
           </div>
           <p class="sec-desc" data-i18n="feat_desc">
-            Лента рекомендаций Home, полная библиотека лайков с курсорной пагинацией, личные сообщения и быстрый поиск.
+            От нативного декодера аудио и биквадратных фильтров до гибкой визуальной настройки и системных горячих клавиш.
           </p>
         </div>
 
-        <div class="feat-top">
-          <div class="feat-card">
-            <div>
-              <h3 data-i18n="f_search_t">Быстрый поиск, чаты и уведомления</h3>
-              <p data-i18n="f_search_d">
-                Параллельные сжатые (gzip) запросы по трекам, артистам и плейлистам + мгновенные совпадения из локальной библиотеки и встроенные личные сообщения с отправкой треков в диалог.
-              </p>
-            </div>
-            <div class="mini-feed" aria-hidden="true">
-              <div class="mini-feed-row">
-                <span>Search · parallel gzip + LRU cache</span>
-                <span class="mono" style="color:var(--positive);">tracks · users · sets</span>
-              </div>
-              <div class="mini-feed-row">
-                <span data-i18n="f_chat_ex">Личные сообщения · «Поделиться треком» с карточкой</span>
-                <span class="mono" style="color:var(--text-muted);">inbox + notifs</span>
-              </div>
-              <div class="mini-feed-row">
-                <span data-i18n="f_auth_ex">Устойчивая сессия · автообновление client_id при 401</span>
-                <span class="mono" style="color:var(--text-muted);">atomic config</span>
+        <!-- Primary Audio DSP Showcase: Audio Playback, 10-Band EQ & Crossfade -->
+        <div class="dsp-row">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title" data-i18n="f_eq_t">10-полосный эквалайзер biquad и точный звук</h3>
+                <p class="panel-sub" data-i18n="f_eq_d">
+                  Потоки HLS, MP3 и AAC декодируются напрямую через symphonia в буфер PCM i16 и выводятся через cpal с Auto Headroom-лимитером от клиппинга и логарифмической кривой громкости.
+                </p>
               </div>
             </div>
+            <button type="button" class="shot-frame" data-lightbox="./assets/shots/eq.png" data-lb-key="eq">
+              <img src="./assets/shots/eq.png" alt="RustCloud 10-band biquad IIR Equalizer screen with Auto Headroom and frequency faders" width="1280" height="800" loading="lazy" />
+            </button>
           </div>
 
-          <div class="feat-card">
+          <div class="panel">
             <div>
-              <h3 data-i18n="f_keys_t">Discord RPC и клавиатурный контроль</h3>
-              <p data-i18n="f_keys_d">
-                Статус текущего трека с обложкой и таймером в Discord, системные медиа-клавиши и горячие сочетания.
+              <div class="panel-head">
+                <h3 class="panel-title" data-i18n="f_xf_t">Двухдековый кроссфейд</h3>
+                <span class="mono" style="font-size:12px;color:var(--accent);" id="xfade-readout">Equal Power · 4.0 s</span>
+              </div>
+              <p class="panel-sub" data-i18n="f_xf_d">
+                Плавное наложение конца одного трека на начало следующего на уровне аудиомикшера с выбором длительности от 1 до 12 секунд и опцией плавного затухания при ручном пропуске.
               </p>
             </div>
-            <div class="kbd-table">
-              <div class="kbd-row">
-                <span data-i18n="k_space">Пауза / Продолжить</span>
-                <kbd>Space</kbd>
+
+            <div class="xfade-stage">
+              <div class="xfade-bar">
+                <div class="curve-bar" role="group" aria-label="Кривая перехода">
+                  <button type="button" class="pill-btn active" data-curve="equal_power">Equal Power</button>
+                  <button type="button" class="pill-btn" data-curve="linear">Linear</button>
+                </div>
+                <input type="range" class="rc-range" id="xfade-slider" min="1" max="12" step="0.5" value="4" aria-label="Длительность кроссфейда в секундах" />
               </div>
-              <div class="kbd-row">
-                <span data-i18n="k_seek">Перемотка по треку</span>
-                <span><kbd>←</kbd> <kbd>→</kbd></span>
+              <svg width="100%" height="128" viewBox="0 0 460 128" preserveAspectRatio="none" id="xfade-svg" aria-label="Кривая громкости кроссфейда"></svg>
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:8px;" class="mono">
+                <span>Outgoing track</span>
+                <span>Overlap mix</span>
+                <span>Incoming track</span>
               </div>
-              <div class="kbd-row">
-                <span data-i18n="k_find">Фокус на поиск</span>
-                <kbd>Ctrl / Cmd + F</kbd>
-              </div>
-              <div class="kbd-row">
-                <span data-i18n="k_eq">Открыть эквалайзер</span>
-                <kbd>Ctrl + E</kbd>
-              </div>
-              <div class="kbd-row">
-                <span data-i18n="k_mini">Режим мини-плеера</span>
-                <kbd>Ctrl + M</kbd>
-              </div>
+            </div>
+
+            <div class="feat-foot" data-i18n="f_dsp_meta">
+              Hot audio output switching · PCM i16 · Preamp + Limiter
             </div>
           </div>
         </div>
 
-        <div class="feat-bottom">
-          <div class="feat-card">
+        <!-- Prioritized 6-card Desktop & UX Capabilities -->
+        <div class="feat-grid">
+          <article class="feat-item">
             <div>
-              <h3 data-i18n="f_glass_t">Темы и адаптивный фон</h3>
-              <p data-i18n="f_glass_d">
-                Извлекает доминантные цвета из обложки играющего трека и плавно перекрашивает подложку и таймлайн (можно отключить или переключить в сплошной тёмный режим).
+              <div class="feat-ico">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </div>
+              <h3 data-i18n="f1_t">Нативный десктоп без Electron</h3>
+              <p data-i18n="f1_d">
+                Оболочка на Rust (tao + wry) использует системный WebView2 на Windows и WKWebView на macOS. Устанавливается в папку пользователя без прав администратора.
               </p>
             </div>
-            <div class="mono" style="font-size:12px;color:var(--text-muted);">Acrylic · Vibrancy · Solid</div>
-          </div>
+            <div class="feat-foot">Windows x64 · macOS Universal</div>
+          </article>
 
-          <div class="feat-card">
+          <article class="feat-item">
             <div>
-              <h3 data-i18n="f_font_t">Продвинутый выбор шрифтов</h3>
-              <p data-i18n="f_font_d">
-                Библиотека системных и Google-шрифтов с фильтрацией по стилям, начертаниям от Light до Extra Bold, живым превью и 4 стилями полосы прогресса.
+              <div class="feat-ico">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 20.5s-7.5-4.35-9.5-8.9C1.15 8.5 3.1 4.5 7 4.5c2.1 0 3.9 1.15 5 2.9 1.1-1.75 2.9-2.9 5-2.9 3.9 0 5.85 4 4.5 7.1-2 4.55-9.5 8.9-9.5 8.9z"/></svg>
+              </div>
+              <h3 data-i18n="f2_t">Полная интеграция SoundCloud</h3>
+              <p data-i18n="f2_d">
+                Рекомендации Home, пагинация всех лайков и плейлистов, профили, лента уведомлений, личные сообщения с карточками треков и устойчивое сохранение сессии.
               </p>
             </div>
-            <div class="mono" style="font-size:12px;color:var(--text-muted);">28+ families · 4 timeline modes</div>
-          </div>
+            <div class="feat-foot">Likes · Playlists · Messages · Notifications</div>
+          </article>
 
-          <div class="feat-card">
+          <article class="feat-item">
             <div>
-              <h3 data-i18n="f_upd_t">Тихое автообновление с SHA-256</h3>
-              <p data-i18n="f_upd_d">
-                Сверяет свежие релизы GitHub, проверяет контрольную сумму скачанного файла перед установкой и перезапускает обновлённый клиент без прав администратора.
+              <div class="feat-ico">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              </div>
+              <h3 data-i18n="f6_t">Динамический фон под обложку</h3>
+              <p data-i18n="f6_d">
+                Определяет ключевые цвета обложки играющего трека, кэширует палитру и за 800–1200 мс перекрашивает фоновое свечение, активную строку и полосу прогресса.
               </p>
             </div>
-            <div class="mono" style="font-size:12px;color:var(--text-muted);">GitHub Releases · verified binary</div>
-          </div>
+            <div class="feat-foot">Artwork color extraction · Smooth transition</div>
+          </article>
+
+          <article class="feat-item">
+            <div>
+              <div class="feat-ico">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+              </div>
+              <h3 data-i18n="f7_t">Темы, Liquid Glass и шрифты</h3>
+              <p data-i18n="f7_d">
+                Свободный выбор акцентных цветов, прозрачности Acrylic/Vibrancy или сплошного тёмного фона, плюс каталог из 28+ системных и Google-шрифтов с выбором веса.
+              </p>
+            </div>
+            <div class="feat-foot">Acrylic · Solid · Light to Extra Bold</div>
+          </article>
+
+          <article class="feat-item">
+            <div>
+              <div class="feat-ico">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/></svg>
+              </div>
+              <h3 data-i18n="f8_t">Discord Rich Presence</h3>
+              <p data-i18n="f8_d">
+                Отображает в Discord название трека, автора, обложку альбома, кнопку перехода и точный таймер воспроизведения с опцией скрытия на паузе.
+              </p>
+            </div>
+            <div class="feat-foot">Live status · Artwork &amp; timeline</div>
+          </article>
+
+          <article class="feat-item">
+            <div>
+              <div class="feat-ico">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              </div>
+              <h3 data-i18n="f9_t">Расширенное управление</h3>
+              <p data-i18n="f9_d">
+                Точная перемотка 3–4px слайдером с тултипом времени, 4 стиля таймлайна, прокрутка громкости колесом мыши, режим мини-плеера и глобальные сочетания клавиш.
+              </p>
+            </div>
+            <div class="kbd-mini">
+              <span class="kbd-chip"><kbd>Space</kbd> Play</span>
+              <span class="kbd-chip"><kbd>←</kbd><kbd>→</kbd> Seek</span>
+              <span class="kbd-chip"><kbd>Ctrl+F</kbd> Find</span>
+              <span class="kbd-chip"><kbd>Ctrl+E</kbd> EQ</span>
+              <span class="kbd-chip"><kbd>Ctrl+M</kbd> Mini</span>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- Download & First Run Section -->
+    <!-- Section 4: Download & Installation -->
     <section class="section" id="download">
       <div class="wrap">
         <div class="sec-head">
           <div>
-            <div class="sec-kicker">GitHub Releases · nnsedative/RustCloud</div>
+            <div class="sec-kicker">GitHub Releases · SHA-256 Verified</div>
             <h2 class="sec-title" data-i18n="dl_title">Скачать RustCloud</h2>
           </div>
           <p class="sec-desc" data-i18n="dl_desc">
-            Ссылки автоматически подтягиваются с последнего релиза на GitHub. Установщик проверяется по SHA-256 до запуска.
+            Ссылки автоматически подтягиваются с актуального релиза на GitHub. Перед запуском обновления приложение проверяет SHA-256 хеш файла.
           </p>
         </div>
 
         <div class="dl-grid">
-          <!-- Windows Card -->
           <article class="dl-card" id="card-windows">
             <div>
               <div class="dl-head">
@@ -1835,15 +1480,15 @@
               <ul class="dl-facts" style="margin-top:20px;">
                 <li>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span data-i18n="win_f1">Устанавливается в пользовательскую папку (%LOCALAPPDATA%) без запроса прав администратора</span>
+                  <span data-i18n="win_f1">Устанавливается в %LOCALAPPDATA%\Programs\RustCloud без прав администратора</span>
                 </li>
                 <li>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span data-i18n="win_f2">Использует встроенный WebView2 и нативный эффект размытия Acrylic</span>
+                  <span data-i18n="win_f2">Использует встроенный Microsoft Edge WebView2 Runtime и размытие Acrylic</span>
                 </li>
                 <li>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span data-i18n="win_f3">Начиная с 0.1.5 кнопка Restart &amp; Update стабильно обновляет и перезапускает клиент</span>
+                  <span data-i18n="win_f3">Начиная с версии 0.1.5 кнопка Restart &amp; Update сама обновляет и перезапускает плеер</span>
                 </li>
               </ul>
             </div>
@@ -1854,7 +1499,7 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   <span id="dl-win-label">Скачать Setup.exe (0.1.5)</span>
                 </a>
-                <a class="btn-secondary" id="dl-win-rel" href="https://github.com/nnsedative/RustCloud/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="all_releases">Все файлы релиза</a>
+                <a class="btn-secondary" href="https://github.com/nnsedative/RustCloud/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="all_releases">Все файлы релиза</a>
               </div>
 
               <div class="sha-line" style="margin-top:16px;">
@@ -1864,7 +1509,6 @@
             </div>
           </article>
 
-          <!-- macOS Card -->
           <article class="dl-card" id="card-macos">
             <div>
               <div class="dl-head">
@@ -1881,16 +1525,16 @@
               <ul class="dl-facts" style="margin-top:20px;">
                 <li>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span data-i18n="mac_f1">Универсальный образ .dmg с нативным AppKit vibrancy и WKWebView</span>
+                  <span data-i18n="mac_f1">Универсальный образ .dmg с нативным AppKit vibrancy и системным WKWebView</span>
                 </li>
                 <li>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span data-i18n="mac_f2">Автообновление внутри приложения через архив .app.zip</span>
+                  <span data-i18n="mac_f2">Встроенное автообновление через архив .app.zip</span>
                 </li>
               </ul>
 
               <div class="mac-note" style="margin-top:16px;">
-                <span data-i18n="mac_gk">Сборка подписана локальной ad-hoc подписью. При первом запуске открой через «ПКМ → Открыть» или сними карантин одной командой:</span>
+                <span data-i18n="mac_gk">Сборка подписана локальной ad-hoc подписью. При первом запуске открой через «ПКМ → Открыть» или сними карантин в Terminal:</span>
                 <div class="mac-cmd-row">
                   <code id="mac-xattr-cmd">xattr -cr /Applications/RustCloud.app</code>
                   <button type="button" class="copy-mini" id="copy-xattr-btn" data-i18n="copy_btn">Копировать</button>
@@ -1922,7 +1566,7 @@
     <div class="wrap footer-inner">
       <div style="display:flex;align-items:center;gap:12px;">
         <img src="./assets/icon.png" alt="" width="20" height="20" style="border-radius:4px;" />
-        <span>RustCloud · Desktop SoundCloud Player</span>
+        <span>RustCloud · Native SoundCloud Desktop Client</span>
       </div>
       <div class="footer-links">
         <a href="https://github.com/nnsedative/RustCloud" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1931,6 +1575,17 @@
       </div>
     </div>
   </footer>
+
+  <!-- Full-resolution Screenshot Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр скриншота">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <strong id="lb-title" style="font-size:15px;font-weight:500;">RustCloud</strong>
+        <button type="button" class="pill-btn" id="lb-close" data-i18n="lb_close">Закрыть</button>
+      </div>
+      <img class="lightbox-img" id="lb-img" src="./assets/shots/home.png" alt="" />
+    </div>
+  </div>
 
   <script>
     (function () {
@@ -1956,322 +1611,177 @@
         }
       };
 
+      const HERO_VIEWS = {
+        home: "./assets/shots/home.png",
+        now: "./assets/shots/now.png",
+        library: "./assets/shots/library.png",
+        eq: "./assets/shots/eq.png"
+      };
+
       const I18N = {
         ru: {
-          nav_preview: "Интерфейс",
-          nav_audio: "Звук и EQ",
+          nav_showcase: "Интерфейс",
           nav_features: "Возможности",
           nav_install: "Скачать",
           nav_cta: "Скачать",
-          hero_title: "Нативный плеер SoundCloud на Rust без тяжёлого браузера",
-          hero_lead: "Прямое декодирование аудио через symphonia и cpal, 10-полосный эквалайзер с кроссфейдом и адаптивный Liquid Glass интерфейс под цвет обложки.",
-          spec_ver_lbl: "Актуальная версия",
-          spec_tag_lbl: "Релиз на GitHub",
+          hero_title: "Нативный плеер SoundCloud для рабочего стола",
+          hero_lead: "Десктопное приложение на Rust с прямым декодированием звука, 10-полосным эквалайзером, кроссфейдом и фоном, который подстраивается под обложку трека.",
+          spec_ver_lbl: "Версия",
+          spec_tag_lbl: "Релиз",
           spec_dsp_lbl: "Аудиотракт",
-          spec_win_lbl: "Установщик Windows",
-          spec_mac_lbl: "Пакет macOS",
-          preview_hint: "Интерактивный макет окна: выбери тему, трек или перемотай таймлайн",
-          pv_nav_main: "Обзор",
-          pv_nav_likes: "Лайки",
-          pv_nav_playlists: "Плейлисты",
-          pv_nav_messages: "Сообщения",
-          pv_nav_settings: "Настройки",
-          pv_queue_title: "Недавние и лайки",
-          audio_title: "Собственный аудиотракт на Rust",
-          audio_desc: "Никакого браузерного Audio-тега: потоки HLS, MP3 и AAC декодируются напрямую в нативном потоке с запасом по громкости и плавным наложением треков.",
-          eq_panel_title: "10-полосный графический эквалайзер",
-          xfade_title: "Двухдековый кроссфейд",
-          dsp_1_t: "Потоковое декодирование без пауз",
-          dsp_1_d: "Буфер воспроизводится в формате PCM i16 с фиксацией ожидаемой длительности трека, чтобы перемотка по HLS-потоку срабатывала точно.",
-          dsp_2_t: "Preamp и Auto Headroom",
-          dsp_2_d: "Мягкий лимитер автоматически компенсирует пиковый прирост эквалайзера на басах и предохраняет микс от клиппинга при наложении двух треков.",
-          dsp_3_t: "Логарифмическая кривая громкости",
-          dsp_3_d: "Плавное нарастание звука на первых процентах громкости, прокрутка колесом мыши и выбор любого аудиовыхода без перезапуска трека.",
-          dsp_4_t: "Кроссфейд при переходе и пропуске",
-          dsp_4_d: "Настраивается от 1 до 12 секунд с выбором кривой Equal Power или Linear и опциональным плавным затуханием при ручном переключении.",
-          feat_title: "Всё привычное из SoundCloud в одном окне",
-          feat_desc: "Лента рекомендаций Home, полная библиотека лайков с курсорной пагинацией, личные сообщения и быстрый поиск.",
-          f_search_t: "Быстрый поиск, чаты и уведомления",
-          f_search_d: "Параллельные сжатые (gzip) запросы по трекам, артистам и плейлистам + мгновенные совпадения из локальной библиотеки и встроенные личные сообщения с отправкой треков в диалог.",
-          f_chat_ex: "Личные сообщения · «Поделиться треком» с карточкой",
-          f_auth_ex: "Устойчивая сессия · автообновление client_id при 401",
-          f_keys_t: "Discord RPC и клавиатурный контроль",
-          f_keys_d: "Статус текущего трека с обложкой и таймером в Discord, системные медиа-клавиши и горячие сочетания.",
-          k_space: "Пауза / Продолжить",
-          k_seek: "Перемотка по треку",
-          k_find: "Фокус на поиск",
-          k_eq: "Открыть эквалайзер",
-          k_mini: "Режим мини-плеера",
-          f_glass_t: "Темы и адаптивный фон",
-          f_glass_d: "Извлекает доминантные цвета из обложки играющего трека и плавно перекрашивает подложку и таймлайн (можно отключить или переключить в сплошной тёмный режим).",
-          f_font_t: "Продвинутый выбор шрифтов",
-          f_font_d: "Библиотека системных и Google-шрифтов с фильтрацией по стилям, начертаниям от Light до Extra Bold, живым превью и 4 стилями полосы прогресса.",
-          f_upd_t: "Тихое автообновление с SHA-256",
-          f_upd_d: "Сверяет свежие релизы GitHub, проверяет контрольную сумму скачанного файла перед установкой и перезапускает обновлённый клиент без прав администратора.",
+          hero_shot_cap: "Настоящий интерфейс RustCloud 0.1.5 для Windows с размытием Acrylic и динамической подсветкой от обложки",
+          tab_home: "Home",
+          tab_now: "Now Playing",
+          tab_lib: "Library",
+          tab_eq: "Equalizer",
+          sc_title: "Шесть ключевых экранов приложения",
+          sc_desc: "Никаких выдуманных рендеров: каждый скриншот снят из реального интерфейса RustCloud. Нажмите на любой экран для детального просмотра.",
+          sc_now_t: "Экран Now Playing",
+          sc_now_d: "Разделённый экран текущего трека: крупная обложка, таймлайн с точным бегунком, привязанные ко времени комментарии SoundCloud и живая очередь воспроизведения справа.",
+          sc_now_p1: "Динамическая подсветка интерфейса под цвет обложки",
+          sc_now_p2: "Кнопка «Поделиться» с отправкой карточки трека в чат",
+          sc_now_p3: "Переключение между очередью Up Next и комментариями",
+          sc_home_t: "Главная страница Home",
+          sc_home_d: "Персональные подборки More of what you like, история Recently Played со ссылками на исходные плейлисты и ленты рекомендованных артистов.",
+          sc_lib_t: "Медиатека и лайки",
+          sc_lib_d: "Курсорная подгрузка всей библиотеки лайков и плейлистов, моментальная фильтрация по списку, значки качества AAC/MP3 и выделение играющего трека.",
+          sc_src_t: "Быстрый поиск",
+          sc_src_d: "Параллельный поиск по трекам, людям, плейлистам и альбомам с локальным кэшированием и мгновенными совпадениями из медиатеки.",
+          sc_set_t: "Настройки",
+          sc_set_d: "Выбор аудиоустройства вывода, 4 стиля полосы прогресса, параметры кроссфейда, палитры Liquid Glass, менеджер шрифтов и раздел обновлений.",
+          sc_prof_t: "Профиль пользователя",
+          sc_prof_d: "Страница своего профиля или артиста со статистикой подписчиков, вкладками треков/альбомов/репостов и редактированием данных аккаунта.",
+          feat_title: "Звук и управление без лишних компромиссов",
+          feat_desc: "От нативного декодера аудио и биквадратных фильтров до гибкой визуальной настройки и системных горячих клавиш.",
+          f_eq_t: "10-полосный эквалайзер biquad и точный звук",
+          f_eq_d: "Потоки HLS, MP3 и AAC декодируются напрямую через symphonia в буфер PCM i16 и выводятся через cpal с Auto Headroom-лимитером от клиппинга и логарифмической кривой громкости.",
+          f_xf_t: "Двухдековый кроссфейд",
+          f_xf_d: "Плавное наложение конца одного трека на начало следующего на уровне аудиомикшера с выбором длительности от 1 до 12 секунд и опцией плавного затухания при ручном пропуске.",
+          f_dsp_meta: "Hot audio output switching · PCM i16 · Preamp + Limiter",
+          f1_t: "Нативный десктоп без Electron",
+          f1_d: "Оболочка на Rust (tao + wry) использует системный WebView2 на Windows и WKWebView на macOS. Устанавливается в папку пользователя без прав администратора.",
+          f2_t: "Полная интеграция SoundCloud",
+          f2_d: "Рекомендации Home, пагинация всех лайков и плейлистов, профили, лента уведомлений, личные сообщения с карточками треков и устойчивое сохранение сессии.",
+          f6_t: "Динамический фон под обложку",
+          f6_d: "Определяет ключевые цвета обложки играющего трека, кэширует палитру и за 800–1200 мс перекрашивает фоновое свечение, активную строку и полосу прогресса.",
+          f7_t: "Темы, Liquid Glass и шрифты",
+          f7_d: "Свободный выбор акцентных цветов, прозрачности Acrylic/Vibrancy или сплошного тёмного фона, плюс каталог из 28+ системных и Google-шрифтов с выбором веса.",
+          f8_t: "Discord Rich Presence",
+          f8_d: "Отображает в Discord название трека, автора, обложку альбома, кнопку перехода и точный таймер воспроизведения с опцией скрытия на паузе.",
+          f9_t: "Расширенное управление",
+          f9_d: "Точная перемотка 3–4px слайдером с тултипом времени, 4 стиля таймлайна, прокрутка громкости колесом мыши, режим мини-плеера и глобальные сочетания клавиш.",
           dl_title: "Скачать RustCloud",
-          dl_desc: "Ссылки автоматически подтягиваются с последнего релиза на GitHub. Установщик проверяется по SHA-256 до запуска.",
+          dl_desc: "Ссылки автоматически подтягиваются с актуального релиза на GitHub. Перед запуском обновления приложение проверяет SHA-256 хеш файла.",
           win_sub: "Windows 10 / 11 · x64",
-          win_f1: "Устанавливается в пользовательскую папку (%LOCALAPPDATA%) без запроса прав администратора",
-          win_f2: "Использует встроенный WebView2 и нативный эффект размытия Acrylic",
-          win_f3: "Начиная с 0.1.5 кнопка Restart & Update стабильно обновляет и перезапускает клиент",
+          win_f1: "Устанавливается в %LOCALAPPDATA%\\Programs\\RustCloud без прав администратора",
+          win_f2: "Использует встроенный Microsoft Edge WebView2 Runtime и размытие Acrylic",
+          win_f3: "Начиная с версии 0.1.5 кнопка Restart & Update сама обновляет и перезапускает плеер",
           mac_sub: "Apple Silicon (arm64) & Intel (x86_64) · macOS 11+",
-          mac_f1: "Универсальный образ .dmg с нативным AppKit vibrancy и WKWebView",
-          mac_f2: "Автообновление внутри приложения через архив .app.zip",
-          mac_gk: "Сборка подписана локальной ad-hoc подписью. При первом запуске открой через «ПКМ → Открыть» или сними карантин одной командой:",
+          mac_f1: "Универсальный образ .dmg с нативным AppKit vibrancy и системным WKWebView",
+          mac_f2: "Встроенное автообновление через архив .app.zip",
+          mac_gk: "Сборка подписана локальной ad-hoc подписью. При первом запуске открой через «ПКМ → Открыть» или сними карантин в Terminal:",
           copy_btn: "Копировать",
           copied: "Скопировано",
           all_releases: "Все файлы релиза",
           win_primary: "Скачать для Windows",
           mac_primary: "Скачать для macOS",
           win_btn_fmt: "Скачать Setup.exe",
-          mac_btn_fmt: "Скачать Universal .dmg"
+          mac_btn_fmt: "Скачать Universal .dmg",
+          lb_close: "Закрыть"
         },
         en: {
-          nav_preview: "Preview",
-          nav_audio: "Audio & EQ",
+          nav_showcase: "Showcase",
           nav_features: "Features",
           nav_install: "Download",
           nav_cta: "Download",
-          hero_title: "Native SoundCloud player in Rust without browser bloat",
-          hero_lead: "Direct audio decoding via symphonia and cpal, a 10-band equalizer with dual-deck crossfade, and an adaptive Liquid Glass UI tinted to track artwork.",
-          spec_ver_lbl: "Latest version",
-          spec_tag_lbl: "GitHub release tag",
+          hero_title: "Native SoundCloud desktop client built in Rust",
+          hero_lead: "Desktop player featuring direct audio decoding, a 10-band equalizer, dual-deck crossfade, and dynamic ambient backgrounds sampled from cover artwork.",
+          spec_ver_lbl: "Version",
+          spec_tag_lbl: "Release",
           spec_dsp_lbl: "Audio pipeline",
-          spec_win_lbl: "Windows setup",
-          spec_mac_lbl: "macOS bundle",
-          preview_hint: "Interactive window preview: switch themes, pick a track, or scrub the timeline",
-          pv_nav_main: "Discover",
-          pv_nav_likes: "Likes",
-          pv_nav_playlists: "Playlists",
-          pv_nav_messages: "Messages",
-          pv_nav_settings: "Settings",
-          pv_queue_title: "Recent & Likes",
-          audio_title: "Built-in Rust audio DSP engine",
-          audio_desc: "No browser <audio> element: HLS, MP3 and AAC streams decode natively with headroom protection and smooth track transitions.",
-          eq_panel_title: "10-band graphic equalizer",
-          xfade_title: "Dual-deck crossfade",
-          dsp_1_t: "Gapless stream decoding",
-          dsp_1_d: "Buffers audio in PCM i16 while preserving expected track duration so early seeking works cleanly on HLS streams.",
-          dsp_2_t: "Preamp and Auto Headroom",
-          dsp_2_d: "Soft limiting compensates boosted bass gains and prevents clipping when blending two decks during crossfades.",
-          dsp_3_t: "Perceptual logarithmic volume",
-          dsp_3_d: "Fine control near zero percent, mouse wheel scrolling, and hot output device switching without restarting playback.",
-          dsp_4_t: "Automatic and manual-skip crossfade",
-          dsp_4_d: "Configurable from 1 to 12 seconds with Equal Power or Linear gain curves plus optional fade on track skip.",
-          feat_title: "Daily SoundCloud workflow in a fast shell",
-          feat_desc: "Personalized Home shelves, cursor-paginated Likes library, direct messages, notifications, and parallel search.",
-          f_search_t: "Parallel search, messages & notifications",
-          f_search_d: "Concurrent gzipped queries across tracks, people and sets paired with instant local library matches and inline track sharing in DMs.",
-          f_chat_ex: "Messages · inline Share Track cards inside chat",
-          f_auth_ex: "Resilient session · auto client_id refresh on 401",
-          f_keys_t: "Discord RPC and keyboard shortcuts",
-          f_keys_d: "Rich presence showing artwork, track metadata and live progress alongside native media keys.",
-          k_space: "Play / Pause",
-          k_seek: "Seek forward / back",
-          k_find: "Focus search",
-          k_eq: "Toggle equalizer",
-          k_mini: "Mini player mode",
-          f_glass_t: "Themes and artwork ambience",
-          f_glass_d: "Samples dominant artwork hues to tint surfaces smoothly, or switches cleanly to solid opaque dark mode.",
-          f_font_t: "Full font & timeline customization",
-          f_font_d: "System and Google fonts filterable by style and weight (Light to Extra Bold), plus 4 timeline bar modes.",
-          f_upd_t: "Silent SHA-256 self-updater",
-          f_upd_d: "Checks GitHub Releases, verifies SHA-256 integrity before install, and relaunches silently without UAC prompts.",
+          hero_shot_cap: "Real RustCloud 0.1.5 Windows window with Acrylic blur and artwork-adaptive ambient tint",
+          tab_home: "Home",
+          tab_now: "Now Playing",
+          tab_lib: "Library",
+          tab_eq: "Equalizer",
+          sc_title: "Inside RustCloud across six core screens",
+          sc_desc: "No synthetic mockups: every image is captured directly from the RustCloud interface. Click any screen to inspect full resolution.",
+          sc_now_t: "Now Playing",
+          sc_now_d: "Split playback screen pairing large album art and precision scrubber with timed SoundCloud comments and the live Up Next queue.",
+          sc_now_p1: "Dynamic background palette extracted from the current track",
+          sc_now_p2: "Direct Share button to send interactive track cards into chat",
+          sc_now_p3: "Instant switch between Up Next queue and track comments",
+          sc_home_t: "Home",
+          sc_home_d: "Personalized More of what you like shelves, Recently Played history linking back to source playlists, and recommended artists.",
+          sc_lib_t: "Music library",
+          sc_lib_d: "Cursor-paginated Liked Tracks and playlists, live instant filter bar, AAC/MP3 stream badges, and highlighted active row.",
+          sc_src_t: "Search experience",
+          sc_src_d: "Concurrent gzipped search across tracks, people, playlists and albums paired with instant local library matches.",
+          sc_set_t: "Settings",
+          sc_set_d: "Audio output device selector, 4 seekbar timeline styles, crossfade tuning, Liquid Glass surface sliders, font picker, and self-updater.",
+          sc_prof_t: "User profile",
+          sc_prof_d: "Profile and artist view with follower telemetry, tracks/albums/reposts tabs, and in-app profile editing.",
+          feat_title: "Audio fidelity and daily controls prioritized",
+          feat_desc: "From native stream decoding and biquad filters to per-track ambient themes and keyboard shortcuts.",
+          f_eq_t: "10-band biquad equalizer & direct audio",
+          f_eq_d: "HLS, MP3 and AAC streams decode natively via symphonia into PCM i16 buffers and output through cpal with Auto Headroom clipping protection and perceptual volume scaling.",
+          f_xf_t: "Dual-deck crossfade",
+          f_xf_d: "Blends outgoing and incoming audio decks in real time from 1 to 12 seconds with Equal Power or Linear curves and optional smooth fade on manual skips.",
+          f_dsp_meta: "Hot audio output switching · PCM i16 · Preamp + Limiter",
+          f1_t: "Native Windows & macOS shell",
+          f1_d: "Built on Rust (tao + wry) using OS WebView2 on Windows and WKWebView on macOS, installing per-user without admin prompts.",
+          f2_t: "Deep SoundCloud integration",
+          f2_d: "Home recommendations, full likes library, playlists, artist profiles, notifications, direct messages with embedded tracks, and resilient auth refresh.",
+          f6_t: "Dynamic album artwork background",
+          f6_d: "Extracts and caches dominant colors from album covers and crossfades workspace lighting, active track highlight, and seekbar accent over 800–1200 ms.",
+          f7_t: "Custom themes & typography",
+          f7_d: "Choose custom accent hues, Acrylic/Vibrancy translucency or solid dark mode, plus a searchable library of 28+ system and Google fonts across Light to Extra Bold weights.",
+          f8_t: "Discord Rich Presence",
+          f8_d: "Shares track title, artist, album art, SoundCloud link button, and live playback progress timer with optional hide-when-paused behavior.",
+          f9_t: "Advanced playback controls",
+          f9_d: "Thin 3–4px seekbar with hover timestamp tooltips, 4 progress indicator styles, scroll-wheel volume adjustment, mini-player mode, and global shortcuts.",
           dl_title: "Download RustCloud",
-          dl_desc: "Links automatically stay synced with the latest GitHub Release. Installers verify SHA-256 hashes before applying.",
+          dl_desc: "Download links stay automatically synced to the latest GitHub Release. Updates verify SHA-256 checksums before applying.",
           win_sub: "Windows 10 / 11 · x64",
-          win_f1: "Installs per-user into %LOCALAPPDATA% with no administrator prompt",
-          win_f2: "Uses OS WebView2 runtime with native Acrylic blur",
-          win_f3: "From 0.1.5 onward, Restart & Update updates and relaunches reliably",
+          win_f1: "Installs per-user into %LOCALAPPDATA%\\Programs\\RustCloud with zero UAC admin prompts",
+          win_f2: "Uses native Microsoft Edge WebView2 Runtime and Windows Acrylic blur",
+          win_f3: "From 0.1.5 onward, Restart & Update silently upgrades and relaunches the app",
           mac_sub: "Apple Silicon (arm64) & Intel (x86_64) · macOS 11+",
           mac_f1: "Universal .dmg bundle with native AppKit vibrancy and WKWebView",
           mac_f2: "In-app auto-updating via .app.zip release bundles",
-          mac_gk: "Signed with an ad-hoc signature. On first launch, right-click → Open or clear quarantine once via Terminal:",
+          mac_gk: "Ad-hoc signed build. On first launch, right-click → Open or clear quarantine in Terminal:",
           copy_btn: "Copy",
           copied: "Copied",
           all_releases: "All release files",
           win_primary: "Download for Windows",
           mac_primary: "Download for macOS",
           win_btn_fmt: "Download Setup.exe",
-          mac_btn_fmt: "Download Universal .dmg"
+          mac_btn_fmt: "Download Universal .dmg",
+          lb_close: "Close"
         }
       };
 
-      const THEMES = {
-        espresso: { bg: "#141311", sidebar: "#100f0d", card: "#1a1816", raised: "#24211e", text: "#efe9de", sec: "#aaa398", muted: "#8a847a", hairline: "rgba(239, 233, 222, 0.08)", accent: "#ff5c1a", ambient: "rgba(255, 92, 26, 0.13)" },
-        ink:      { bg: "#0b0d14", sidebar: "#080a10", card: "#11141c", raised: "#1a1e28", text: "#eef0f5", sec: "#a3a9b8", muted: "#7a8296", hairline: "rgba(238, 240, 245, 0.09)", accent: "#60a5fa", ambient: "rgba(96, 165, 250, 0.14)" },
-        violet:   { bg: "#141219", sidebar: "#100e14", card: "#1c1924", raised: "#262230", text: "#f2eef9", sec: "#b5aec2", muted: "#8e879c", hairline: "rgba(242, 238, 249, 0.09)", accent: "#a855f7", ambient: "rgba(168, 85, 247, 0.14)" },
-        light:    { bg: "#f7f4ee", sidebar: "#efeae0", card: "#fdfbf7", raised: "#e8e1d4", text: "#1f1b16", sec: "#5e554a", muted: "#7b7266", hairline: "rgba(31, 27, 22, 0.10)", accent: "#e54d17", ambient: "rgba(229, 77, 23, 0.10)" }
-      };
-
-      const TRACKS = [
-        { title: "Midnight Signal (Club Dub)", artist: "Kuroi Tape", genre: "Deep House", dur: 238, c1: "#2a1d17", c2: "#ff5c1a", c3: "#e8a87c" },
-        { title: "Glass Harbor (Extended Mix)", artist: "Nori & Sola", genre: "Breakbeat", dur: 274, c1: "#142030", c2: "#60a5fa", c3: "#a5c8f2" },
-        { title: "Tape Saturation 04", artist: "Vesper Unit", genre: "Minimal", dur: 196, c1: "#231a2e", c2: "#a855f7", c3: "#d4b2f5" },
-        { title: "Warm Vinyl Study", artist: "Taro Sato", genre: "Downtempo", dur: 215, c1: "#22241c", c2: "#4cc38a", c3: "#b2dfc7" }
-      ];
-
-      const EQ_BANDS = ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
-      const EQ_PRESETS = {
-        flat:  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        warm:  [4.5, 3.5, 2.0, 0.5, -0.5, 0, 1.0, 1.5, 2.0, 1.5],
-        club:  [5.5, 4.5, 2.5, 0, -1.0, 0.5, 2.5, 3.5, 3.0, 2.0],
-        vocal: [-2.0, -1.5, 0, 2.0, 3.5, 4.0, 2.5, 1.0, 0, -1.0],
-        night: [2.5, 2.0, 1.0, 0, -1.0, -1.0, 0, 1.5, 2.0, 2.5]
+      const LB_TITLES = {
+        home: { ru: "Главная страница Home", en: "Home" },
+        now: { ru: "Экран Now Playing", en: "Now Playing" },
+        library: { ru: "Медиатека и лайки", en: "Music library" },
+        search: { ru: "Быстрый поиск", en: "Search experience" },
+        settings: { ru: "Настройки", en: "Settings" },
+        profile: { ru: "Профиль пользователя", en: "User profile" },
+        eq: { ru: "10-полосный эквалайзер", en: "10-band Equalizer" }
       };
 
       let lang = localStorage.getItem("rc_lang") || "ru";
       let releaseData = JSON.parse(JSON.stringify(FALLBACK));
-      let activeTrack = 0;
-      let isPlaying = true;
-      let trackPos = 102;
-      let eqKey = "warm";
+      let heroView = "home";
       let xfadeCurve = "equal_power";
       let xfadeSecs = 4.0;
       const isMac = /macintosh|mac os x/i.test(navigator.userAgent || "");
 
-      function fmtSec(sec) {
-        const s = Math.max(0, Math.floor(sec));
-        const m = Math.floor(s / 60);
-        const r = s % 60;
-        return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
-      }
-
-      function artSvg(c1, c2, c3, size) {
-        return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
-          <rect width="64" height="64" fill="${c1}"/>
-          <circle cx="44" cy="22" r="18" fill="${c2}" fill-opacity="0.82"/>
-          <rect x="8" y="38" width="28" height="18" rx="4" fill="${c3}" fill-opacity="0.28"/>
-          <circle cx="24" cy="26" r="6" fill="${c3}" fill-opacity="0.9"/>
-        </svg>`;
-      }
-
-      function applyTheme(key) {
-        const t = THEMES[key] || THEMES.espresso;
-        const root = document.documentElement.style;
-        root.setProperty("--pv-bg", t.bg);
-        root.setProperty("--pv-sidebar", t.sidebar);
-        root.setProperty("--pv-card", t.card);
-        root.setProperty("--pv-raised", t.raised);
-        root.setProperty("--pv-text", t.text);
-        root.setProperty("--pv-sec", t.sec);
-        root.setProperty("--pv-muted", t.muted);
-        root.setProperty("--pv-hairline", t.hairline);
-        root.setProperty("--pv-accent", t.accent);
-        root.setProperty("--pv-ambient", t.ambient);
-        document.querySelectorAll(".theme-chip").forEach((el) => {
-          el.classList.toggle("active", el.dataset.theme === key);
-        });
-        document.getElementById("pv-ambient-label").textContent = "Accent " + t.accent;
-      }
-
-      function renderTracks() {
-        const list = document.getElementById("pv-track-list");
-        list.innerHTML = TRACKS.map((tr, i) => {
-          const active = i === activeTrack ? "active" : "";
-          return `<button type="button" class="rc-track-row ${active}" data-track="${i}">
-            <span class="rc-idx">${i === activeTrack && isPlaying ? "▶" : i + 1}</span>
-            <span class="rc-art">${artSvg(tr.c1, tr.c2, tr.c3, 36)}</span>
-            <span class="rc-track-info">
-              <span class="rc-track-title" style="display:block;">${tr.title}</span>
-              <span class="rc-track-artist" style="display:block;">${tr.artist}</span>
-            </span>
-            <span class="rc-track-genre">${tr.genre}</span>
-            <span class="rc-track-dur">${fmtSec(tr.dur)}</span>
-          </button>`;
-        }).join("");
-
-        list.querySelectorAll(".rc-track-row").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            activeTrack = Number(btn.dataset.track);
-            trackPos = Math.round(TRACKS[activeTrack].dur * 0.28);
-            isPlaying = true;
-            renderTracks();
-            renderNowPlaying();
-          });
-        });
-      }
-
-      function renderNowPlaying() {
-        const tr = TRACKS[activeTrack];
-        document.getElementById("pv-now-art").innerHTML = artSvg(tr.c1, tr.c2, tr.c3, 40);
-        document.getElementById("pv-now-title").textContent = tr.title;
-        document.getElementById("pv-now-artist").textContent = tr.artist + " · " + tr.genre;
-        document.getElementById("pv-dur").textContent = fmtSec(tr.dur);
-        const pct = Math.max(0, Math.min(100, (trackPos / tr.dur) * 100));
-        document.getElementById("pv-seek-fill").style.width = pct.toFixed(2) + "%";
-        document.getElementById("pv-seek-thumb").style.left = pct.toFixed(2) + "%";
-        document.getElementById("pv-pos").textContent = fmtSec(trackPos);
-        document.getElementById("pv-seek-hit").setAttribute("aria-valuenow", String(Math.round(pct)));
-        document.getElementById("pv-play-icon").innerHTML = isPlaying
-          ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
-          : '<polygon points="6 4 20 12 6 20 6 4"/>';
-      }
-
-      function renderEq() {
-        const gains = EQ_PRESETS[eqKey] || EQ_PRESETS.warm;
-        const w = 640, h = 196, padX = 28, padY = 20;
-        const step = (w - padX * 2) / (gains.length - 1);
-        const pts = gains.map((g, i) => {
-          const x = padX + i * step;
-          const norm = (12 - g) / 24; // +12 dB top, -12 dB bottom
-          const y = padY + norm * (h - padY * 2);
-          return [x, y];
-        });
-
-        let gridLines = "";
-        [-12, -6, 0, 6, 12].forEach((db) => {
-          const y = padY + ((12 - db) / 24) * (h - padY * 2);
-          const stroke = db === 0 ? "rgba(239,233,222,0.18)" : "rgba(239,233,222,0.06)";
-          gridLines += `<line x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}" stroke="${stroke}" stroke-width="1"/>`;
-        });
-
-        let colLines = "";
-        pts.forEach(([x, y]) => {
-          const midY = padY + 0.5 * (h - padY * 2);
-          colLines += `<line x1="${x}" y1="${midY}" x2="${x}" y2="${y}" stroke="rgba(255,92,26,0.38)" stroke-width="2"/>`;
-        });
-
-        let pathD = `M ${pts[0][0]} ${pts[0][1]}`;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const [x1, y1] = pts[i];
-          const [x2, y2] = pts[i + 1];
-          const cx = (x1 + x2) / 2;
-          pathD += ` C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
-        }
-        const areaD = `${pathD} L ${pts[pts.length - 1][0]} ${h - padY} L ${pts[0][0]} ${h - padY} Z`;
-        const dots = pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#efe9de" stroke="#ff5c1a" stroke-width="2"/>`).join("");
-
-        document.getElementById("eq-svg").innerHTML = `
-          <defs>
-            <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#ff5c1a" stop-opacity="0.24"/>
-              <stop offset="100%" stop-color="#ff5c1a" stop-opacity="0"/>
-            </linearGradient>
-          </defs>
-          ${gridLines}
-          ${colLines}
-          <path d="${areaD}" fill="url(#eqFill)"/>
-          <path d="${pathD}" fill="none" stroke="#ff5c1a" stroke-width="2.5" stroke-linecap="round"/>
-          ${dots}
-        `;
-
-        document.getElementById("eq-bands-row").innerHTML = gains.map((g, i) => `
-          <div class="eq-band-cell">
-            <span class="eq-band-db">${g > 0 ? "+" : ""}${g.toFixed(1)}</span>
-            <span class="eq-band-hz">${EQ_BANDS[i]}</span>
-          </div>
-        `).join("");
-
-        document.querySelectorAll("[data-eq]").forEach((btn) => {
-          btn.classList.toggle("active", btn.dataset.eq === eqKey);
-        });
-      }
-
       function renderCrossfade() {
-        const w = 600, h = 72, padX = 12, padY = 8;
+        const w = 460, h = 128, padX = 12, padY = 12;
         const steps = 40;
-        let outPts = [], inPts = [];
+        const outPts = [], inPts = [];
         for (let i = 0; i <= steps; i++) {
           const t = i / steps;
           let gOut, gIn;
@@ -2291,10 +1801,10 @@
         }
 
         document.getElementById("xfade-svg").innerHTML = `
-          <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="rgba(239,233,222,0.08)" stroke-width="1"/>
-          <line x1="${w / 2}" y1="${padY}" x2="${w / 2}" y2="${h - padY}" stroke="rgba(239,233,222,0.08)" stroke-dasharray="3 3" stroke-width="1"/>
-          <polyline fill="none" stroke="#8a847a" stroke-width="2" points="${outPts.join(" ")}"/>
-          <polyline fill="none" stroke="#ff5c1a" stroke-width="2.5" points="${inPts.join(" ")}"/>
+          <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="rgba(242,238,249,0.08)" stroke-width="1"/>
+          <line x1="${w / 2}" y1="${padY}" x2="${w / 2}" y2="${h - padY}" stroke="rgba(242,238,249,0.10)" stroke-dasharray="3 3" stroke-width="1"/>
+          <polyline fill="none" stroke="#8e879c" stroke-width="2" points="${outPts.join(" ")}"/>
+          <polyline fill="none" stroke="#a855f7" stroke-width="2.5" points="${inPts.join(" ")}"/>
         `;
         const name = xfadeCurve === "linear" ? "Linear" : "Equal Power";
         document.getElementById("xfade-readout").textContent = `${name} · ${xfadeSecs.toFixed(1)} s`;
@@ -2316,8 +1826,7 @@
         document.getElementById("spec-ver").textContent = d.version;
         document.getElementById("spec-tag").textContent = d.tag;
         document.getElementById("spec-win-size").textContent = d.win.sizeMb;
-        document.getElementById("spec-mac-size").textContent = `${d.macDmg.sizeMb} (arm64 + x64)`;
-        document.getElementById("pv-ver-badge").textContent = d.version;
+        document.getElementById("spec-mac-size").textContent = d.macDmg.sizeMb;
 
         document.getElementById("win-size-badge").textContent = d.win.sizeMb;
         document.getElementById("mac-size-badge").textContent = d.macDmg.sizeMb;
@@ -2400,93 +1909,60 @@
             releaseData.macZip.url = macZip.browser_download_url;
           }
           applyReleaseUi();
-        } catch (_) {
-          // Keeps verified static fallback links intact when offline
-        }
+        } catch (_) {}
       }
 
-      // Preview seekbar interaction
-      const seekHit = document.getElementById("pv-seek-hit");
-      const seekTip = document.getElementById("pv-seek-tip");
-      let dragging = false;
-
-      function updateSeekFromClientX(clientX, commit) {
-        const rect = seekHit.getBoundingClientRect();
-        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-        const sec = Math.round(ratio * TRACKS[activeTrack].dur);
-        seekTip.style.left = (ratio * 100).toFixed(2) + "%";
-        seekTip.textContent = fmtSec(sec);
-        if (commit) {
-          trackPos = sec;
-          renderNowPlaying();
-        }
-      }
-
-      seekHit.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        seekHit.setPointerCapture(e.pointerId);
-        updateSeekFromClientX(e.clientX, true);
-      });
-      seekHit.addEventListener("pointermove", (e) => {
-        updateSeekFromClientX(e.clientX, dragging);
-      });
-      seekHit.addEventListener("pointerup", () => { dragging = false; });
-      seekHit.addEventListener("pointercancel", () => { dragging = false; });
-
-      document.getElementById("pv-play").addEventListener("click", () => {
-        isPlaying = !isPlaying;
-        renderTracks();
-        renderNowPlaying();
-      });
-
-      document.getElementById("pv-prev").addEventListener("click", () => {
-        activeTrack = (activeTrack - 1 + TRACKS.length) % TRACKS.length;
-        trackPos = Math.round(TRACKS[activeTrack].dur * 0.15);
-        renderTracks();
-        renderNowPlaying();
-      });
-
-      document.getElementById("pv-next").addEventListener("click", () => {
-        activeTrack = (activeTrack + 1) % TRACKS.length;
-        trackPos = Math.round(TRACKS[activeTrack].dur * 0.15);
-        renderTracks();
-        renderNowPlaying();
-      });
-
-      setInterval(() => {
-        if (!isPlaying || dragging) return;
-        trackPos += 1;
-        if (trackPos >= TRACKS[activeTrack].dur) {
-          activeTrack = (activeTrack + 1) % TRACKS.length;
-          trackPos = 0;
-          renderTracks();
-        }
-        renderNowPlaying();
-      }, 1000);
-
-      document.querySelectorAll(".theme-chip").forEach((btn) => {
-        btn.addEventListener("click", () => applyTheme(btn.dataset.theme));
-      });
-
-      document.querySelectorAll("[data-eq]").forEach((btn) => {
+      // Hero view switcher
+      document.querySelectorAll("[data-hero-view]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          eqKey = btn.dataset.eq;
-          renderEq();
+          heroView = btn.dataset.heroView;
+          document.getElementById("hero-shot-img").src = HERO_VIEWS[heroView] || HERO_VIEWS.home;
+          document.querySelectorAll("[data-hero-view]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.heroView === heroView);
+          });
         });
       });
 
+      // Lightbox
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lb-img");
+      const lbTitle = document.getElementById("lb-title");
+
+      function openLightbox(src, key) {
+        lbImg.src = src;
+        lbTitle.textContent = (LB_TITLES[key] && LB_TITLES[key][lang]) || "RustCloud";
+        lb.classList.add("open");
+      }
+
+      document.getElementById("hero-shot-btn").addEventListener("click", () => {
+        openLightbox(HERO_VIEWS[heroView] || HERO_VIEWS.home, heroView);
+      });
+
+      document.querySelectorAll("[data-lightbox]").forEach((el) => {
+        el.addEventListener("click", () => openLightbox(el.dataset.lightbox, el.dataset.lbKey));
+      });
+
+      document.getElementById("lb-close").addEventListener("click", () => lb.classList.remove("open"));
+      lb.addEventListener("click", (e) => {
+        if (e.target === lb) lb.classList.remove("open");
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && lb.classList.contains("open")) lb.classList.remove("open");
+      });
+
+      // Crossfade controls
       document.querySelectorAll("[data-curve]").forEach((btn) => {
         btn.addEventListener("click", () => {
           xfadeCurve = btn.dataset.curve;
           renderCrossfade();
         });
       });
-
       document.getElementById("xfade-slider").addEventListener("input", (e) => {
         xfadeSecs = Number(e.target.value);
         renderCrossfade();
       });
 
+      // Language switch
       document.querySelectorAll(".lang-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           lang = btn.dataset.lang;
@@ -2495,6 +1971,7 @@
         });
       });
 
+      // Copy macOS xattr command
       document.getElementById("copy-xattr-btn").addEventListener("click", async () => {
         const cmd = document.getElementById("mac-xattr-cmd").textContent;
         const btn = document.getElementById("copy-xattr-btn");
@@ -2505,10 +1982,6 @@
         } catch (_) {}
       });
 
-      applyTheme("espresso");
-      renderTracks();
-      renderNowPlaying();
-      renderEq();
       renderCrossfade();
       applyReleaseUi();
       fetchLatestRelease();
