@@ -23,7 +23,11 @@ if [[ "${1:-}" == "--native" ]]; then
 fi
 
 echo "==> Running unit tests..."
-cargo test
+if [[ -n "${CI:-}" ]]; then
+  cargo test -- --skip resolves_and_decodes_real_soundcloud_stream
+else
+  cargo test
+fi
 
 rm -rf "$APP_DIR" "$DMG_STAGING" "$OUT_DMG" "$OUT_ZIP"
 mkdir -p "$MACOS_DIR" "$RES_DIR" "$DMG_STAGING"
@@ -56,7 +60,7 @@ fi
 chmod +x "$MACOS_DIR/rustcloud"
 
 echo "==> Copying Info.plist..."
-cp "$ROOT_DIR/installer/macos/Info.plist" "$CONTENTS_DIR/Info.plist"
+sed -E "s/<string>[0-9]+\.[0-9]+\.[0-9]+<\/string>/<string>${VERSION}<\/string>/g" "$ROOT_DIR/installer/macos/Info.plist" > "$CONTENTS_DIR/Info.plist"
 
 if [[ -f "$ROOT_DIR/assets/icon_1024.png" ]]; then
   echo "==> Building AppIcon.icns..."
