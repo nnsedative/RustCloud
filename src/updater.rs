@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -981,6 +981,107 @@ fn cleanup_old_updates() {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn ps_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn encode_powershell_encoded_command(script: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn build_windows_updater_script(
+    pid: u32,
+    setup_path: &Path,
+    cur_exe: &Path,
+    log_path: &Path,
+    relaunch_after: bool,
+) -> String {
+    let setup_lit = ps_single_quote(&setup_path.to_string_lossy());
+    let orig_exe_lit = ps_single_quote(&cur_exe.to_string_lossy());
+    let log_lit = ps_single_quote(&log_path.to_string_lossy());
+    let relaunch_lit = if relaunch_after { "'1'" } else { "'0'" };
+    format!(
+        r#"$ErrorActionPreference = 'Continue'
+$targetPid = {pid}
+$setup = {setup_lit}
+$origExe = {orig_exe_lit}
+$log = {log_lit}
+$relaunch = {relaunch_lit}
+$logDir = Split-Path -Parent $log
+if ($logDir) {{ New-Item -ItemType Directory -Force -Path $logDir | Out-Null }}
+function Write-Log([string]$m) {{
+  try {{ Add-Content -LiteralPath $log -Value ("$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') " + $m) -Encoding UTF8 }} catch {{}}
+}}
+try {{
+  "started pid=$targetPid setup=$setup relaunch=$relaunch" | Set-Content -LiteralPath $log -Encoding UTF8
+  Wait-Process -Id $targetPid -Timeout 20 -ErrorAction SilentlyContinue
+  for ($i = 0; $i -lt 15; $i++) {{
+    $alive = Get-Process rustcloud -ErrorAction SilentlyContinue
+    if (-not $alive) {{ break }}
+    Start-Sleep -Milliseconds 200
+  }}
+  Get-Process rustcloud -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 600
+  if (-not (Test-Path -LiteralPath $setup)) {{
+    Write-Log "missing_setup=$setup"
+    exit 1
+  }}
+  $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS' -Wait -PassThru
+  $exitCode = if ($null -ne $p) {{ $p.ExitCode }} else {{ -1 }}
+  Write-Log "setup_exit=$exitCode"
+  if ($relaunch -eq '1' -and ($null -eq $p -or $p.ExitCode -eq 0)) {{
+    $cands = @()
+    foreach ($rk in @(
+      'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{7E4B6C91-5F2A-4D88-9A1E-42F7B0C9E110}}_is1',
+      'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{7E4B6C91-5F2A-4D88-9A1E-42F7B0C9E110}}_is1'
+    )) {{
+      $loc = (Get-ItemProperty -Path $rk -ErrorAction SilentlyContinue).InstallLocation
+      if ($loc) {{ $cands += (Join-Path $loc 'rustcloud.exe') }}
+    }}
+    if ($env:LOCALAPPDATA) {{ $cands += (Join-Path $env:LOCALAPPDATA 'Programs\RustCloud\rustcloud.exe') }}
+    if ($origExe) {{ $cands += $origExe }}
+    $exe = $cands | Where-Object {{ $_ -and (Test-Path -LiteralPath $_) }} | Select-Object -First 1
+    Write-Log "relaunch_target=$exe"
+    if ($exe) {{
+      $wd = Split-Path -Parent $exe
+      Start-Process -FilePath $exe -WorkingDirectory $wd
+    }}
+  }}
+}} catch {{
+  Write-Log ("error=" + $_.Exception.Message)
+  exit 1
+}}
+"#
+    )
+}
+
 pub fn apply_downloaded_update(installer_path: &Path, relaunch_after: bool) -> Result<(), String> {
     if !installer_path.is_file() {
         return Err("Update installer file not found.".into());
@@ -993,36 +1094,38 @@ pub fn apply_downloaded_update(installer_path: &Path, relaunch_after: bool) -> R
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-        let cur_exe = std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let pid = std::process::id().to_string();
-        let script = concat!(
-            "Wait-Process -Id ([int]$env:RC_UPD_PID) -Timeout 15 -ErrorAction SilentlyContinue; ",
-            "Get-Process rustcloud -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; ",
-            "Start-Sleep -Milliseconds 350; ",
-            "$p = Start-Process -FilePath $env:RC_UPD_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS' -Wait -PassThru; ",
-            "if ($env:RC_UPD_RELAUNCH -eq '1' -and ($null -eq $p -or $p.ExitCode -eq 0)) { ",
-            "  $regPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{7E4B6C91-5F2A-4D88-9A1E-42F7B0C9E110}_is1'; ",
-            "  $instLoc = (Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue).InstallLocation; ",
-            "  $cands = @(); ",
-            "  if ($instLoc) { $cands += (Join-Path $instLoc 'rustcloud.exe') }; ",
-            "  $cands += (Join-Path $env:LOCALAPPDATA 'Programs\\RustCloud\\rustcloud.exe'); ",
-            "  if ($env:RC_UPD_EXE) { $cands += $env:RC_UPD_EXE }; ",
-            "  $exe = $cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1; ",
-            "  if ($exe) { Start-Process -FilePath $exe } ",
-            "}"
-        );
+        let cur_exe = std::env::current_exe().unwrap_or_default();
+        let pid = std::process::id();
+        let log_dir = updates_base_dir()
+            .or_else(|| installer_path.parent().map(Path::to_path_buf))
+            .unwrap_or_else(std::env::temp_dir);
+        let log_path = log_dir.join("last_update.log");
+        let script =
+            build_windows_updater_script(pid, installer_path, &cur_exe, &log_path, relaunch_after);
+        let encoded = encode_powershell_encoded_command(&script);
 
-        Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
-            .env("RC_UPD_PID", pid)
-            .env("RC_UPD_SETUP", installer_path)
-            .env("RC_UPD_EXE", cur_exe)
-            .env("RC_UPD_RELAUNCH", if relaunch_after { "1" } else { "0" })
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        let ps_exe = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .map(|r| r.join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from("powershell.exe"));
+
+        // Do not combine CREATE_NO_WINDOW with DETACHED_PROCESS: powershell.exe exits silently before running when launched from a GUI subsystem process.
+        Command::new(&ps_exe)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-EncodedCommand",
+                &encoded,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
             .spawn()
             .map_err(|e| format!("Failed to start installer helper: {e}"))?;
         return Ok(());
@@ -1224,5 +1327,19 @@ mod tests {
         assert!(verify_installer_magic(&zip_part));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encodes_windows_updater_script_without_unquoted_paths() {
+        let setup = PathBuf::from(r"C:\Users\O'Connor Test\Downloads\RustCloud-0.1.5-Setup.exe");
+        let exe = PathBuf::from(r"C:\Users\O'Connor Test\AppData\Local\Programs\RustCloud\rustcloud.exe");
+        let log = PathBuf::from(r"C:\Users\O'Connor Test\updates\last_update.log");
+        let script = build_windows_updater_script(4242, &setup, &exe, &log, true);
+        assert!(script.contains("$targetPid = 4242"));
+        assert!(script.contains("''Connor Test"));
+        assert!(script.contains(r"Uninstall\{7E4B6C91-5F2A-4D88-9A1E-42F7B0C9E110}_is1'"));
+        assert!(script.contains("$relaunch = '1'"));
+        let b64 = encode_powershell_encoded_command("hi");
+        assert_eq!(b64, "aABpAA==");
     }
 }

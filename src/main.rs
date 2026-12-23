@@ -1770,28 +1770,25 @@ fn spawn_resolve_chat_links(
     });
 }
 
-fn prepare_app_exit(state: &Arc<Mutex<AppState>>, relaunch_after: bool) {
+fn prepare_app_exit(state: &Arc<Mutex<AppState>>, relaunch_after: bool) -> Result<(), String> {
     let maybe_installer = {
-        let mut st = state.lock().unwrap();
+        let st = state.lock().unwrap();
         st.config.save();
         st.discord.shutdown();
         if st.update_launched {
             None
         } else if relaunch_after || st.config.ui.auto_update_mode == "auto" {
-            if let Some(p) = st.updater.ready_installer_path() {
-                st.update_launched = true;
-                Some(p)
-            } else {
-                None
-            }
+            st.updater.ready_installer_path()
         } else {
             None
         }
     };
     if let Some(path) = maybe_installer {
-        let _ = crate::updater::apply_downloaded_update(&path, relaunch_after);
+        crate::updater::apply_downloaded_update(&path, relaunch_after)?;
+        state.lock().unwrap().update_launched = true;
     }
     thread::sleep(Duration::from_millis(60));
+    Ok(())
 }
 
 fn main() {
@@ -1963,7 +1960,7 @@ fn main() {
                 ..
             } => {
                 if window_id == main_id {
-                    prepare_app_exit(&state, false);
+                    let _ = prepare_app_exit(&state, false);
                     *control_flow = ControlFlow::Exit;
                 } else if login_popup.as_ref().map(|(id, _, _, _)| *id) == Some(window_id) {
                     login_popup = None;
@@ -2122,7 +2119,7 @@ fn main() {
                             }
                         }
                         IpcCmd::WinClose => {
-                            prepare_app_exit(&state, false);
+                            let _ = prepare_app_exit(&state, false);
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcCmd::Bootstrap => {
@@ -2736,8 +2733,15 @@ fn main() {
                                 )
                             };
                             if ready_path.is_some() {
-                                prepare_app_exit(&state, true);
-                                *control_flow = ControlFlow::Exit;
+                                match prepare_app_exit(&state, true) {
+                                    Ok(()) => *control_flow = ControlFlow::Exit,
+                                    Err(err) => {
+                                        push_event(
+                                            &proxy,
+                                            json!({ "type": "status", "text": err, "is_err": true }),
+                                        );
+                                    }
+                                }
                             } else {
                                 upd.spawn_check_and_maybe_download(repo, true, true, proxy.clone());
                             }

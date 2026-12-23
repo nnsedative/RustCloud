@@ -1,8 +1,8 @@
 /target/
 /dist/
 /backups/
+/RustCloud/
 .DS_Store
 *.log
 *.part
 *.tmp
-
