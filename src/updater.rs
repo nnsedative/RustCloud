@@ -904,7 +904,8 @@ fn verify_installer_magic(path: &Path) -> bool {
     if f.read_exact(&mut head).is_err() {
         return false;
     }
-    let lower = path.to_string_lossy().to_ascii_lowercase();
+    let lower_raw = path.to_string_lossy().to_ascii_lowercase();
+    let lower = lower_raw.strip_suffix(".part").unwrap_or(&lower_raw);
     if lower.ends_with(".exe") {
         &head[..2] == b"MZ"
     } else if lower.ends_with(".zip") {
@@ -1000,8 +1001,9 @@ pub fn apply_downloaded_update(installer_path: &Path, relaunch_after: bool) -> R
         let pid = std::process::id().to_string();
         let script = concat!(
             "Wait-Process -Id ([int]$env:RC_UPD_PID) -Timeout 15 -ErrorAction SilentlyContinue; ",
+            "Get-Process rustcloud -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; ",
             "Start-Sleep -Milliseconds 350; ",
-            "$p = Start-Process -FilePath $env:RC_UPD_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait -PassThru; ",
+            "$p = Start-Process -FilePath $env:RC_UPD_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS' -Wait -PassThru; ",
             "if ($env:RC_UPD_RELAUNCH -eq '1' -and ($null -eq $p -or $p.ExitCode -eq 0)) { ",
             "  $regPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{7E4B6C91-5F2A-4D88-9A1E-42F7B0C9E110}_is1'; ",
             "  $instLoc = (Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue).InstallLocation; ",
@@ -1202,5 +1204,25 @@ mod tests {
             parse_sha256_for_file(sums, "RustCloud-0.2.0-Setup.exe").as_deref(),
             Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
         );
+    }
+
+    #[test]
+    fn verifies_magic_bytes_for_part_and_final_installers() {
+        let dir = std::env::temp_dir().join(format!("rc_upd_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+
+        let exe_part = dir.join("RustCloud-0.1.2-Setup.exe.part");
+        fs::write(&exe_part, b"MZ\x90\x00test").unwrap();
+        assert!(verify_installer_magic(&exe_part));
+
+        let bad_part = dir.join("RustCloud-0.1.2-Setup.exe.part");
+        fs::write(&bad_part, b"<html>404</html>").unwrap();
+        assert!(!verify_installer_magic(&bad_part));
+
+        let zip_part = dir.join("RustCloud-0.1.2-macOS-universal.app.zip.part");
+        fs::write(&zip_part, b"PK\x03\x04test").unwrap();
+        assert!(verify_installer_magic(&zip_part));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

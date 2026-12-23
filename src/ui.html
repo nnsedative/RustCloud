@@ -5767,6 +5767,17 @@ function onTopbarUpdateClick() {
 }
 
 function checkUpdatesNow() {
+  const inp = document.getElementById("upd-repo-input");
+  if (inp) {
+    const typed = inp.value.trim();
+    if (typed !== String(state.ui.update_repo || "").trim()) {
+      state.ui.update_repo = typed;
+      sendIpc({ type: "update_ui_settings", ui: state.ui });
+    }
+    if (!typed && !(state.updateState && (state.updateState.repo || state.updateState.compiled_repo))) {
+      inp.focus();
+    }
+  }
   sendIpc({ type: "check_updates", manual: true });
 }
 
@@ -6089,7 +6100,7 @@ function renderSettings() {
   else if (updSt === "downloading") updDesc = `Downloading v${newVer} · ${upd.progress_pct || 0}% (${formatBytesMb(upd.downloaded_bytes)} / ${formatBytesMb(upd.asset_size)})`;
   else if (updSt === "ready") updDesc = `Update v${newVer} downloaded and verified — ready to install`;
   else if (updSt === "error") updDesc = upd.error || "Update check failed";
-  else if (updSt === "unconfigured" || !effectiveRepoVal) updDesc = "Enter owner/repo below (e.g. username/RustCloud) or build from GitHub Actions";
+  else if (updSt === "unconfigured" || !effectiveRepoVal) updDesc = upd.error || "Enter owner/repo below (e.g. username/RustCloud) or build from GitHub Actions";
 
   let updActionBtn = `<button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="checkUpdatesNow()">Check for Updates</button>`;
   if (updSt === "checking") {
@@ -6522,7 +6533,7 @@ function renderSettings() {
             <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
               <div class="pref-key">
                 <div class="pref-name">RustCloud v${esc(curVer)} ${newVer && updSt !== "up_to_date" && newVer !== curVer ? `→ v${esc(newVer)}` : ""}</div>
-                <div class="pref-desc" ${updSt === "error" ? 'style="color:var(--negative)"' : ''}>${esc(updDesc)}</div>
+                <div class="pref-desc" ${(updSt === "error" || (updSt === "unconfigured" && upd.error)) ? 'style="color:var(--negative)"' : ''}>${esc(updDesc)}</div>
               </div>
               <div class="pref-ctrl">
                 ${updActionBtn}
