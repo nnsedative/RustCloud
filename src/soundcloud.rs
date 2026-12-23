@@ -356,6 +356,13 @@ pub enum ResolvedEntity {
     Playlist(Playlist),
 }
 
+fn is_datadome_challenge(status: reqwest::StatusCode, body: &str) -> bool {
+    let low = body.to_ascii_lowercase();
+    low.contains("geo.captcha-delivery.com")
+        || low.contains("datadome")
+        || (status == reqwest::StatusCode::FORBIDDEN && low.contains("captcha"))
+}
+
 pub fn is_allowed_soundcloud_page_url(url: &str) -> bool {
     let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
         return false;
@@ -938,6 +945,11 @@ impl SoundCloudClient {
         let status = resp.status();
         let text = resp.text().unwrap_or_default();
         if !status.is_success() {
+            if is_datadome_challenge(status, &text) {
+                return Err(
+                    "SoundCloud требует проверку DataDome CAPTCHA. Откройте трек в веб-окне SoundCloud.".into(),
+                );
+            }
             return Err(format!(
                 "SoundCloud rejected comment ({status}): API token or track settings do not allow posting comments here."
             ));
@@ -968,9 +980,16 @@ impl SoundCloudClient {
             .send()
             .map_err(|e| format!("Follow request failed: {e}"))?;
         let status = resp.status();
+        let text = resp.text().unwrap_or_default();
         if !status.is_success() {
+            if is_datadome_challenge(status, &text) {
+                return Err(
+                    "SoundCloud требует проверку DataDome. Нажмите «Open on SoundCloud», чтобы подписаться в веб-окне."
+                        .into(),
+                );
+            }
             return Err(format!(
-                "SoundCloud rejected follow change ({status}): SoundCloud web API requires signed client requests for follow writes."
+                "SoundCloud блокирует подписку через API ({status}), так как веб-клиент требует подпись. Откройте профиль в веб-окне SoundCloud."
             ));
         }
         Ok(())
@@ -1433,8 +1452,14 @@ impl SoundCloudClient {
         let status = resp.status();
         let text = resp.text().unwrap_or_default();
         if !status.is_success() {
+            if is_datadome_challenge(status, &text) {
+                return Err(
+                    "SoundCloud заблокировал отправку через API антибот-капчей DataDome (403). Откройте чат в веб-окне SoundCloud для отправки."
+                        .into(),
+                );
+            }
             return Err(format!(
-                "SoundCloud rejected message ({status}): unable to message this user or session lacks messaging permission."
+                "SoundCloud отклонил отправку сообщения ({status}). Попробуйте открыть чат в веб-окне SoundCloud."
             ));
         }
         Ok(serde_json::from_str::<ConversationMessage>(&text).ok())
@@ -1786,5 +1811,11 @@ mod tests {
         assert_eq!(pls[0].is_album, Some(true));
         assert!(pls[0].description.is_none());
         assert!(pls[0].tracks.is_empty());
+
+        assert!(is_datadome_challenge(
+            reqwest::StatusCode::FORBIDDEN,
+            r#"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=abc"}"#
+        ));
+        assert!(!is_datadome_challenge(reqwest::StatusCode::NOT_FOUND, ""));
     }
 }

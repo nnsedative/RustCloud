@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 #[allow(unused_imports)]
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{
+    ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget,
+};
 use tao::window::{Icon, ResizeDirection, Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView, WebViewBuilder};
 
@@ -533,6 +535,12 @@ enum IpcCmd {
     SetAudioOutput { device: Option<String> },
     #[serde(rename = "open_sc_login")]
     OpenScLogin,
+    #[serde(rename = "open_soundcloud_web")]
+    OpenSoundCloudWeb {
+        url: String,
+        #[serde(default)]
+        refresh_kind: Option<String>,
+    },
     #[serde(rename = "login_with_token")]
     LoginWithToken { token: String },
     #[serde(rename = "logout")]
@@ -1770,6 +1778,29 @@ fn spawn_resolve_chat_links(
     });
 }
 
+fn build_sc_popup(
+    el_target: &EventLoopWindowTarget<UserEvent>,
+    app_icon: &Option<Icon>,
+    title: &str,
+    url: &str,
+    width: f64,
+    height: f64,
+) -> Option<(WindowId, WebView, Window, WebContext)> {
+    let builder = WindowBuilder::new()
+        .with_title(title)
+        .with_window_icon(app_icon.clone())
+        .with_inner_size(LogicalSize::new(width, height));
+    #[cfg(target_os = "windows")]
+    let builder = builder.with_taskbar_icon(app_icon.clone());
+    let win = builder.build(el_target).ok()?;
+    let mut web_ctx = WebContext::new(AppConfig::webview_data_dir());
+    let wv = apply_webview_platform_args(WebViewBuilder::with_web_context(&mut web_ctx))
+        .with_url(url)
+        .build(&win)
+        .ok()?;
+    Some((win.id(), wv, win, web_ctx))
+}
+
 fn prepare_app_exit(state: &Arc<Mutex<AppState>>, relaunch_after: bool) -> Result<(), String> {
     let maybe_installer = {
         let st = state.lock().unwrap();
@@ -1905,6 +1936,7 @@ fn main() {
 
     let main_id = window.id();
     let mut login_popup: Option<(WindowId, WebView, Window, WebContext)> = None;
+    let mut sc_web_popup: Option<(WindowId, WebView, Window, WebContext, Option<String>)> = None;
     let mut cookie_ticks = 0u32;
     let mut last_maximized = window.is_maximized();
     let mut last_active_device = String::new();
@@ -1964,6 +1996,58 @@ fn main() {
                     *control_flow = ControlFlow::Exit;
                 } else if login_popup.as_ref().map(|(id, _, _, _)| *id) == Some(window_id) {
                     login_popup = None;
+                } else if sc_web_popup.as_ref().map(|(id, _, _, _, _)| *id) == Some(window_id) {
+                    let refresh_kind = if let Some((_, wv, _, _, kind)) = sc_web_popup.take() {
+                        if let Ok(cookies) = wv.cookies_for_url("https://soundcloud.com") {
+                            if let Some(tok) = cookies.iter().find(|c| c.name() == "oauth_token") {
+                                let val = tok.value().to_string();
+                                if !val.trim().is_empty() {
+                                    let mut st = state.lock().unwrap();
+                                    if st.config.oauth_token.as_deref() != Some(val.as_str()) {
+                                        st.config.oauth_token = Some(val.clone());
+                                        st.sc.oauth_token = Some(val);
+                                        st.config.save();
+                                    }
+                                }
+                            }
+                        }
+                        kind
+                    } else {
+                        None
+                    };
+                    match refresh_kind.as_deref() {
+                        Some("follow") => {
+                            let (mut sc, uid) = {
+                                let st = state.lock().unwrap();
+                                (st.sc.clone(), st.user_id)
+                            };
+                            if let Some(uid) = uid {
+                                let st_arc = Arc::clone(&state);
+                                let p = proxy.clone();
+                                thread::spawn(move || {
+                                    if let Ok(fids) = sc.get_user_followings_ids(uid) {
+                                        {
+                                            let mut st = st_arc.lock().unwrap();
+                                            st.following_ids = fids.iter().copied().collect();
+                                        }
+                                        push_event(&p, json!({ "type": "following_ids", "ids": fids }));
+                                    }
+                                    push_event(&p, json!({ "type": "follow_sync_done" }));
+                                });
+                            }
+                        }
+                        Some("messages") => {
+                            let (sc, uid) = {
+                                let st = state.lock().unwrap();
+                                (st.sc.clone(), st.user_id)
+                            };
+                            if let Some(uid) = uid {
+                                spawn_conversations_fetch(sc, Arc::clone(&state), proxy.clone(), uid, None);
+                            }
+                            push_event(&proxy, json!({ "type": "refresh_active_chat" }));
+                        }
+                        _ => {}
+                    }
                 }
             }
             Event::UserEvent(uev) => match uev {
@@ -2410,22 +2494,34 @@ fn main() {
                         }
                         IpcCmd::OpenScLogin => {
                             if login_popup.is_none() {
-                                let l_builder = WindowBuilder::new()
-                                    .with_title("Sign in to SoundCloud")
-                                    .with_window_icon(app_icon.clone())
-                                    .with_inner_size(LogicalSize::new(480.0, 680.0));
-                                #[cfg(target_os = "windows")]
-                                let l_builder = l_builder.with_taskbar_icon(app_icon.clone());
-                                if let Ok(l_win) = l_builder.build(el_target) {
-                                    let mut login_ctx = WebContext::new(AppConfig::webview_data_dir());
-                                    let l_wv_builder = apply_webview_platform_args(
-                                        WebViewBuilder::with_web_context(&mut login_ctx),
-                                    )
-                                    .with_url("https://soundcloud.com/signin");
-                                    if let Ok(l_wv) = l_wv_builder.build(&l_win) {
-                                        login_popup = Some((l_win.id(), l_wv, l_win, login_ctx));
-                                    }
-                                }
+                                login_popup = build_sc_popup(
+                                    el_target,
+                                    &app_icon,
+                                    "Sign in to SoundCloud",
+                                    "https://soundcloud.com/signin",
+                                    480.0,
+                                    680.0,
+                                );
+                            }
+                        }
+                        IpcCmd::OpenSoundCloudWeb { url, refresh_kind } => {
+                            if !crate::soundcloud::is_allowed_soundcloud_page_url(&url) {
+                                push_event(
+                                    &proxy,
+                                    json!({ "type": "status", "text": "Only soundcloud.com URLs can be opened here.", "is_err": true }),
+                                );
+                                return;
+                            }
+                            sc_web_popup = None;
+                            if let Some((id, wv, win, ctx)) = build_sc_popup(
+                                el_target,
+                                &app_icon,
+                                "SoundCloud Web",
+                                &url,
+                                960.0,
+                                720.0,
+                            ) {
+                                sc_web_popup = Some((id, wv, win, ctx, refresh_kind));
                             }
                         }
                         IpcCmd::LoginWithToken { token } => {

@@ -1,6 +1,6 @@
 [package]
 name = "rustcloud"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 description = "Lightweight native SoundCloud client in Rust for Windows and macOS with Liquid Glass UI and 10-band equalizer"
 

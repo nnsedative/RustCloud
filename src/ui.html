@@ -900,6 +900,23 @@
   .heart-btn:active { transform: scale(0.92); }
   .heart-btn.liked { color: var(--accent); }
 
+  .row-plays {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    min-width: 54px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: rgba(var(--text-rgb), 0.44);
+    flex-shrink: 0;
+  }
+  .np-queue-scroll .row-plays,
+  .queue-drawer-scroll .row-plays {
+    display: none;
+  }
+
   .row-dur {
     width: 46px;
     text-align: right;
@@ -2487,15 +2504,47 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .card-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
   .card-artist {
     font-size: 12px;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
     transition: color 140ms var(--ease);
   }
   .card-artist:hover { color: var(--accent); }
+  .card-plays,
+  .np-plays {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: rgba(var(--text-rgb), 0.50);
+    flex-shrink: 0;
+  }
+  .np-plays {
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: rgba(var(--text-rgb), 0.05);
+    border: 1px solid var(--hairline);
+  }
+  .sc-web-fallback-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
   .card-ctx {
     font-size: 11px;
     color: rgba(var(--accent-rgb), 0.92);
@@ -3485,6 +3534,7 @@
   <symbol id="rc-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.35-9.5-8.9C1.15 8.5 3.1 4.5 7 4.5c2.1 0 3.9 1.15 5 2.9 1.1-1.75 2.9-2.9 5-2.9 3.9 0 5.85 4 4.5 7.1-2 4.55-9.5 8.9-9.5 8.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="rc-share" viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><polyline points="16 6 12 2 8 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="2" x2="12" y2="15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   <symbol id="rc-comment" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="rc-plays" viewBox="0 0 16 16"><path d="M4.5 3.2l8 4.8-8 4.8V3.2z" fill="currentColor"/></symbol>
 </svg>
 <div id="shell" class="shell liquid-glass">
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -3953,6 +4003,8 @@ const state = {
   chatError: null,
   chatSending: false,
   chatSendError: null,
+  followNotice: null,
+  followNoticeUid: 0,
   chatDraftTrack: null,
   chatAttachOpen: false,
   chatAttachQuery: "",
@@ -4418,6 +4470,20 @@ function fmtCompact(n) {
   if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
   if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, "") + "K";
   return String(num);
+}
+
+function renderPlayCountHtml(count, withUnit, cls) {
+  if (count == null || isNaN(Number(count))) return "";
+  const num = Math.max(0, Number(count));
+  const txt = withUnit ? `${fmtCompact(num)} plays` : fmtCompact(num);
+  return `<span class="${cls}" title="${num.toLocaleString()} plays"><svg width="9" height="9"><use href="#rc-plays"/></svg><span>${txt}</span></span>`;
+}
+
+function openSoundCloudWeb(url, refreshKind) {
+  const target = (url && /^https:\/\/(www\.|m\.|on\.)?soundcloud\.com\//i.test(url))
+    ? url
+    : "https://soundcloud.com";
+  sendIpc({ type: "open_soundcloud_web", url: target, refresh_kind: refreshKind || null });
 }
 
 function fmtDateShort(iso) {
@@ -5407,6 +5473,7 @@ function renderTrackRowActions(t) {
     <button class="heart-btn ${liked ? 'liked':''}" onclick="toggleLike(${t.id}, event)" title="Like">
       <svg width="14" height="14" fill="${liked ? 'currentColor' : 'none'}"><use href="#rc-heart"/></svg>
     </button>
+    ${renderPlayCountHtml(t.playback_count, false, "row-plays")}
     <div class="row-dur">${fmtTime((t.duration||0)/1000)}</div>`;
 }
 
@@ -6723,7 +6790,10 @@ function renderTrackCard(t, playExpr, extraSubHtml) {
       </div>
       <div class="card-meta">
         <div class="card-name" title="${esc(t.title)}">${esc(t.title)}</div>
-        <div class="card-artist" onclick="event.stopPropagation(); openProfile(${uid}, false)">${esc(trackArtist(t))}</div>
+        <div class="card-sub-row">
+          <div class="card-artist" onclick="event.stopPropagation(); openProfile(${uid}, false)">${esc(trackArtist(t))}</div>
+          ${renderPlayCountHtml(t.playback_count, false, "card-plays")}
+        </div>
         ${extraSubHtml || ""}
       </div>
     </div>`;
@@ -7221,6 +7291,11 @@ function renderProfile() {
                  <button class="btn-secondary" onclick="openConversation(${p.id}, state.profileData.profile)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8l-4 3V7a2 2 0 0 1 2-2z"/></svg><span>Message</span></button>`
             }
           </div>
+          ${(!isSelf && state.followNotice && state.followNoticeUid === p.id) ? `
+            <div class="cm-error sc-web-fallback-row" style="margin-top:10px;">
+              <span>${esc(state.followNotice)}</span>
+              <button class="btn-secondary" style="height:26px;font-size:12px;padding:0 10px;" onclick="openSoundCloudWeb(${JSON.stringify(p.permalink_url || ('https://soundcloud.com/' + p.username)).replace(/"/g, '&quot;')}, 'follow')">Open on SoundCloud</button>
+            </div>` : ""}
         </div>
       </div>
 
@@ -7388,8 +7463,9 @@ function renderNowPlaying() {
           ${art ? `<img class="np-art" src="${esc(art)}"/>` : `<div class="np-art"></div>`}
           <div class="np-title">${esc(t.title)}</div>
           <div class="np-artist" onclick="openCurrentArtist()">${esc(trackArtist(t))}</div>
-          <div style="display:flex; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:8px;">
             ${qb ? `<span class="q-badge">${qb}</span>` : ''}
+            ${renderPlayCountHtml(t.playback_count, true, "np-plays")}
             <button class="heart-btn ${liked?'liked':''}" onclick="toggleCurrentLike()" title="Like">
               <svg width="16" height="16" fill="${liked ? 'currentColor' : 'none'}"><use href="#rc-heart"/></svg>
             </button>
@@ -8293,7 +8369,7 @@ function renderChatComposeArea() {
         </div>
         <button class="win-btn" style="width:22px;height:22px;" onclick="clearDraftTrack()" title="Remove track">×</button>
       </div>` : ""}
-    ${state.chatSendError ? `<div class="cm-error">${esc(state.chatSendError)}</div>` : ""}
+    ${state.chatSendError ? `<div class="cm-error sc-web-fallback-row"><span>${esc(state.chatSendError)}</span><button class="btn-secondary" style="height:24px;font-size:11.5px;padding:0 10px;" onclick="openSoundCloudWeb('https://soundcloud.com/messages', 'messages')">Open Chat in SoundCloud</button></div>` : ""}
     <div class="chat-compose-row">
       <div id="chat-attach-pop" class="chat-attach-pop ${state.chatAttachOpen ? 'open':''}">
         <input id="chat-attach-search" class="cm-input" style="height:28px;" type="text" placeholder="Filter likes or search loaded tracks" oninput="state.chatAttachQuery=this.value; renderChatAttachList(this.value)" />
@@ -8562,7 +8638,7 @@ function renderShareModal() {
       <input id="share-search-input" class="token-input" type="text" value="${esc(state.shareQuery)}" placeholder="Search recipient or SoundCloud user..." oninput="onShareRecipientSearch(this.value)" />
       <div id="share-rec-list" class="share-rec-list"></div>
       <input id="share-note-input" class="token-input" type="text" value="${esc(state.shareNote)}" placeholder="Add a message (optional)" oninput="state.shareNote=this.value" onkeydown="if(event.key==='Enter') sendShareToChat()" />
-      ${state.shareError ? `<div class="cm-error">${esc(state.shareError)}</div>` : ""}
+      ${state.shareError ? `<div class="cm-error sc-web-fallback-row"><span>${esc(state.shareError)}</span><button class="btn-secondary" style="height:24px;font-size:11.5px;padding:0 10px;" onclick="openSoundCloudWeb('https://soundcloud.com/messages', 'messages')">Open Chat in SoundCloud</button></div>` : ""}
       ${state.shareSentToName ? `<div style="font-size:12px;color:var(--positive);display:flex;align-items:center;justify-content:space-between;">
         <span>Sent to ${esc(state.shareSentToName)}</span>
         <button class="btn-secondary" style="height:24px;font-size:11.5px;" onclick="closeShareModal(); openConversation(state.shareTargetUserId, state.shareTargetUser)">Open chat</button>
@@ -8685,6 +8761,8 @@ window.__RC_ON_EVENT__ = function(ev) {
       if (document.getElementById("profile-popover")?.classList.contains("open")) renderProfilePopover();
       break;
     case "follow_updated":
+      state.followNotice = null;
+      state.followNoticeUid = 0;
       if (ev.following) state.followingIds.add(ev.user_id);
       else state.followingIds.delete(ev.user_id);
       document.querySelectorAll(`.follow-btn[data-uid="${ev.user_id}"]`).forEach(btn => {
@@ -8695,6 +8773,28 @@ window.__RC_ON_EVENT__ = function(ev) {
         const cur = Number(state.profileData.profile.followers_count || 0);
         state.profileData.profile.followers_count = Math.max(0, cur + (ev.following ? 1 : -1));
         if (state.tab === "profile" || state.tab === "artist") renderContent();
+      }
+      break;
+    case "follow_error":
+      state.followNotice = ev.error || "SoundCloud blocked direct follow requests.";
+      state.followNoticeUid = ev.user_id || 0;
+      setStatus(state.followNotice, true);
+      if ((state.tab === "profile" || state.tab === "artist") && state.profileData && state.profileData.profile && state.profileData.profile.id === ev.user_id) {
+        renderContent();
+      }
+      break;
+    case "follow_sync_done":
+      state.followNotice = null;
+      state.followNoticeUid = 0;
+      if ((state.tab === "profile" || state.tab === "artist") && state.viewedProfileId) {
+        sendIpc({ type: "open_profile", id: state.viewedProfileId, is_self: !!(state.user && state.user.id === state.viewedProfileId) });
+      }
+      break;
+    case "refresh_active_chat":
+      state.chatSendError = null;
+      state.shareError = null;
+      if (state.tab === "messages" && state.activeChatUserId) {
+        sendIpc({ type: "open_conversation", other_user_id: state.activeChatUserId, next_href: null });
       }
       break;
     case "home_data":
