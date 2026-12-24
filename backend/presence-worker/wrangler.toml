@@ -1,0 +1,10 @@
+name = "rustcloud-presence"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Create the KV namespace once via:
+#   npx wrangler kv namespace create PRESENCE_KV
+# Then replace the placeholder id below with your generated KV id.
+[[kv_namespaces]]
+binding = "PRESENCE_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

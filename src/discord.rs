@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_DISCORD_CLIENT_ID: &str = "802958833214423081";
+pub const RUSTCLOUD_WEBSITE_URL: &str = "https://nnsedative.github.io/RustCloud/";
 const SOUNDCLOUD_ICON_URL: &str =
     "https://cdn.rcd.gg/PreMiD/websites/S/SoundCloud/assets/logo.png";
 
@@ -12,6 +13,7 @@ const SOUNDCLOUD_ICON_URL: &str =
 pub struct PresenceSnapshot {
     pub enabled: bool,
     pub hide_paused: bool,
+    pub show_button: bool,
     pub client_id: String,
     pub track_id: Option<u64>,
     pub title: String,
@@ -29,6 +31,7 @@ impl Default for PresenceSnapshot {
         Self {
             enabled: true,
             hide_paused: false,
+            show_button: true,
             client_id: DEFAULT_DISCORD_CLIENT_ID.to_string(),
             track_id: None,
             title: String::new(),
@@ -49,6 +52,7 @@ struct SentActivityKey {
     track_id: u64,
     is_playing: bool,
     hide_paused: bool,
+    show_button: bool,
     start_epoch_secs: Option<i64>,
     end_epoch_secs: Option<i64>,
 }
@@ -328,13 +332,11 @@ fn build_set_activity_payload(snap: &PresenceSnapshot, now_secs: i64, nonce: &st
     if let (Some(st), Some(en)) = (start_ts, end_ts) {
         activity["timestamps"] = json!({ "start": st, "end": en });
     }
-    if let Some(url) = snap.permalink_url.as_deref().map(str::trim) {
-        if url.starts_with("https://") && url.len() <= 512 {
-            activity["buttons"] = json!([{
-                "label": "Listen on SoundCloud",
-                "url": url
-            }]);
-        }
+    if snap.show_button {
+        activity["buttons"] = json!([{
+            "label": "Listen on RustCloud",
+            "url": RUSTCLOUD_WEBSITE_URL
+        }]);
     }
 
     let payload = json!({
@@ -351,6 +353,7 @@ fn build_set_activity_payload(snap: &PresenceSnapshot, now_secs: i64, nonce: &st
         track_id,
         is_playing: snap.is_playing,
         hide_paused: snap.hide_paused,
+        show_button: snap.show_button,
         start_epoch_secs: start_ts,
         end_epoch_secs: end_ts,
     };
@@ -373,6 +376,7 @@ fn should_send_update(
                 || a.track_id != b.track_id
                 || a.is_playing != b.is_playing
                 || a.hide_paused != b.hide_paused
+                || a.show_button != b.show_button
             {
                 return true;
             }
@@ -515,9 +519,10 @@ mod tests {
 
     #[test]
     fn builds_listening_payload_with_timeline_and_button() {
-        let snap = PresenceSnapshot {
+        let mut snap = PresenceSnapshot {
             enabled: true,
             hide_paused: false,
+            show_button: true,
             client_id: DEFAULT_DISCORD_CLIENT_ID.into(),
             track_id: Some(42),
             title: "sleep mode [prod. cry 4 me]".into(),
@@ -541,8 +546,14 @@ mod tests {
             act["assets"]["large_image"],
             "https://i1.sndcdn.com/artworks-abc-t500x500.jpg"
         );
-        assert_eq!(act["buttons"][0]["url"], "https://soundcloud.com/artist/sleep-mode");
+        assert_eq!(act["buttons"][0]["label"], "Listen on RustCloud");
+        assert_eq!(act["buttons"][0]["url"], RUSTCLOUD_WEBSITE_URL);
         assert!(key.is_some());
+
+        snap.show_button = false;
+        let (no_btn_payload, no_btn_key) = build_set_activity_payload(&snap, 1_700_000_100, "n2");
+        assert!(no_btn_payload["args"]["activity"].get("buttons").is_none());
+        assert_ne!(key, no_btn_key);
     }
 
     #[test]
@@ -550,6 +561,7 @@ mod tests {
         let mut snap = PresenceSnapshot {
             enabled: true,
             hide_paused: false,
+            show_button: true,
             client_id: DEFAULT_DISCORD_CLIENT_ID.into(),
             track_id: Some(7),
             title: "A".into(),
@@ -578,6 +590,7 @@ mod tests {
             track_id: 1,
             is_playing: true,
             hide_paused: false,
+            show_button: true,
             start_epoch_secs: Some(1_700_000_000),
             end_epoch_secs: Some(1_700_000_180),
         };

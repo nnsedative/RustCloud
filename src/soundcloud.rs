@@ -124,6 +124,12 @@ pub struct Track {
     #[serde(default)]
     pub genre: Option<String>,
     #[serde(default)]
+    pub tag_list: Option<String>,
+    #[serde(default)]
+    pub bpm: Option<f32>,
+    #[serde(default)]
+    pub key_signature: Option<String>,
+    #[serde(default)]
     pub playback_count: Option<u64>,
     #[serde(default)]
     pub likes_count: Option<u64>,
@@ -1338,8 +1344,22 @@ impl SoundCloudClient {
             .header(AUTHORIZATION, format!("OAuth {tok}"))
             .send()
             .map_err(|e| format!("Like request failed: {e}"))?;
-        if !resp.status().is_success() {
-            return Err(format!("Failed to update like: {}", resp.status()));
+        let status = resp.status();
+        let text = resp.text().unwrap_or_default();
+        if !status.is_success() {
+            if is_datadome_challenge(status, &text) {
+                return Err(
+                    "SoundCloud заблокировал лайк через API антибот-капчей DataDome (403). Откройте трек в веб-окне SoundCloud."
+                        .into(),
+                );
+            }
+            if status.as_u16() == 403 {
+                return Err(
+                    "SoundCloud отклонил лайк через API (403 Forbidden). Откройте трек в веб-окне SoundCloud."
+                        .into(),
+                );
+            }
+            return Err(format!("Failed to update like: {status}"));
         }
         Ok(())
     }
@@ -1668,6 +1688,45 @@ impl SoundCloudClient {
         resp.bytes()
             .map(|b| b.to_vec())
             .map_err(|e| format!("Read bytes failed: {e}"))
+    }
+
+    pub fn fetch_waveform_peaks(&self, waveform_url: &str) -> Result<Vec<f32>, String> {
+        let parsed = reqwest::Url::parse(waveform_url.trim())
+            .map_err(|_| "Invalid waveform URL".to_string())?;
+        if parsed.scheme() != "https" {
+            return Err("Blocked non-HTTPS waveform URL".into());
+        }
+        let host = parsed
+            .host_str()
+            .map(|h| h.to_ascii_lowercase())
+            .unwrap_or_default();
+        if host != "wave.sndcdn.com" && !host.ends_with(".sndcdn.com") {
+            return Err("Untrusted waveform host".into());
+        }
+        let resp = self
+            .http
+            .get(waveform_url.trim())
+            .header(USER_AGENT, UA)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .map_err(|e| format!("Waveform fetch failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Waveform HTTP {}", resp.status()));
+        }
+        let body = resp
+            .bytes()
+            .map_err(|e| format!("Waveform read error: {e}"))?;
+        if body.len() > 256 * 1024 {
+            return Err("Waveform JSON too large".into());
+        }
+        let wf: WaveformResponse =
+            serde_json::from_slice(&body).map_err(|e| format!("Waveform parse failed: {e}"))?;
+        let norm = if wf.height > 1.0 { wf.height } else { 1.0 };
+        Ok(wf
+            .samples
+            .into_iter()
+            .map(|v| (v.max(0.0) / norm).clamp(0.0, 1.0))
+            .collect())
     }
 }
 

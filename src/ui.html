@@ -181,7 +181,51 @@
 
   .workspace, .player-dock {
     position: relative;
+    z-index: 2;
+  }
+
+  #winter-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     z-index: 1;
+    pointer-events: none;
+    display: none;
+  }
+  .shell.winter-theme:not(.low-resource) #winter-canvas {
+    display: block;
+  }
+  .shell.winter-theme {
+    box-shadow:
+      inset 0 1px 0 rgba(196, 224, 255, 0.16),
+      0 20px 48px rgba(0, 0, 0, 0.46);
+  }
+  .shell.winter-theme .ambient-bg {
+    background:
+      radial-gradient(ellipse 68% 58% at 22% 8%, var(--amb-a) 0%, transparent 72%),
+      radial-gradient(ellipse 56% 54% at 86% 24%, var(--amb-b) 0%, transparent 74%),
+      radial-gradient(ellipse 75% 42% at 50% 0%, rgba(168, 210, 255, 0.055) 0%, transparent 70%),
+      radial-gradient(ellipse 64% 46% at 48% 100%, var(--amb-c) 0%, transparent 76%);
+  }
+
+  .shell.low-resource *,
+  .shell.low-resource *::before,
+  .shell.low-resource *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
+  .shell.low-resource {
+    background: rgb(var(--bg-rgb)) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42) !important;
+  }
+  .shell.low-resource .ambient-bg {
+    opacity: 0.25 !important;
+  }
+  .shell.low-resource .surface-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
   }
 
   .shell.maximized {
@@ -484,6 +528,25 @@
     max-width: 280px;
   }
   .status-pill.err { color: var(--negative); }
+
+  .status-action-btn {
+    display: none;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(var(--accent-rgb), 0.45);
+    background: rgba(var(--accent-rgb), 0.16);
+    color: var(--text-primary);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .status-action-btn:hover {
+    background: rgba(var(--accent-rgb), 0.28);
+  }
 
   .upd-pill {
     display: none;
@@ -2294,6 +2357,170 @@
   .out-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; opacity: 0.25; }
   .out-opt.active .out-dot { opacity: 1; }
 
+  /* Compact Crossfade Popover */
+  .xf-popover {
+    position: fixed;
+    right: 120px;
+    bottom: 84px;
+    width: 280px;
+    padding: 12px;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 64;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.50);
+  }
+  .xf-popover.open { display: flex; }
+  .xf-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .xf-mode-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--well-bg);
+    border: 1px solid var(--hairline);
+  }
+  .xf-mode-btn {
+    border: none;
+    border-radius: 6px;
+    height: 26px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .xf-mode-btn:hover { color: var(--text); }
+  .xf-mode-btn.active {
+    background: var(--surface-raised);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
+  }
+  .xf-smart-card {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    background: rgba(var(--text-rgb), 0.03);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .xf-smart-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .xf-tier-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-muted);
+  }
+  .xf-tier-dot.perfect { background: var(--positive); }
+  .xf-tier-dot.partial { background: var(--accent); }
+  .xf-smart-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.35;
+  }
+  .xf-mini-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  /* Compact Online Users Trigger & Popover */
+  .online-pill {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .online-pill:hover, .online-pill.active {
+    background: var(--surface-raised);
+    border-color: var(--hairline-strong);
+    color: var(--text);
+  }
+  .online-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .online-pill.connected .online-dot { background: var(--positive); }
+  .online-pill.invisible .online-dot { background: transparent; border: 1.5px solid var(--text-muted); }
+
+  .presence-popover {
+    position: fixed;
+    top: 54px;
+    right: 128px;
+    width: 308px;
+    max-width: calc(100vw - 32px);
+    padding: 0;
+    display: none;
+    flex-direction: column;
+    z-index: 68;
+    overflow: hidden;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
+  }
+  .surface-card.presence-popover,
+  .surface-card.xf-popover {
+    background: rgba(var(--panel-rgb), 0.985);
+    backdrop-filter: blur(22px) saturate(1.2);
+    -webkit-backdrop-filter: blur(22px) saturate(1.2);
+    border-color: var(--hairline-strong);
+  }
+  .presence-popover.open { display: flex; }
+  .pres-user-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 8px;
+  }
+  .pres-user-row:hover { background: var(--surface-hover); }
+  .pres-av {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--surface-raised);
+    border: 1px solid var(--hairline);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
   /* Tabs & Segmented Controls */
   .view-tabs {
     display: flex;
@@ -3538,6 +3765,7 @@
 </svg>
 <div id="shell" class="shell liquid-glass">
   <div class="ambient-bg" aria-hidden="true"></div>
+  <canvas id="winter-canvas" aria-hidden="true"></canvas>
   <div class="rz rz-n" onmousedown="sendIpc({type:'win_resize',dir:'n'})"></div>
   <div class="rz rz-s" onmousedown="sendIpc({type:'win_resize',dir:'s'})"></div>
   <div class="rz rz-w" onmousedown="sendIpc({type:'win_resize',dir:'w'})"></div>
@@ -3605,6 +3833,10 @@
         <div id="status-pill" class="status-pill"></div>
         <button id="btn-app-update" class="upd-pill" type="button" onclick="onTopbarUpdateClick()"></button>
         <div class="drag-spacer" onmousedown="sendIpc({type:'win_drag'})" ondblclick="toggleMax()"></div>
+        <button id="btn-online" class="online-pill" onclick="togglePresencePopover(event)" title="Online RustCloud Users">
+          <span class="online-dot"></span>
+          <span id="online-pill-label">Online</span>
+        </button>
         <button id="btn-notifs" class="hdr-ico-btn" onclick="toggleNotificationsPopover(event)" title="Notifications">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span id="notifs-dot" class="hdr-dot" style="display:none"></span>
@@ -3680,17 +3912,14 @@
     </div>
 
     <div class="dock-right">
-      <button id="btn-now" class="ctrl-btn" onclick="toggleNowPlaying()" title="Now Playing & Comments">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9.5 8.5l6.5 3.5-6.5 3.5V8.5z"/></svg>
-      </button>
       <button id="btn-queue" class="ctrl-btn" onclick="toggleQueueDrawer(event)" title="Play Queue">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
       </button>
-      <button class="ctrl-btn" onclick="setTab('eq')" title="Equalizer">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 20v-7M5 9V4M12 20v-9M12 7V4M19 20v-5M19 11V4M2.5 13h5M9.5 7h5M16.5 15h5"/></svg>
+      <button id="btn-crossfade" class="ctrl-btn" onclick="toggleCrossfadePopover(event)" title="Crossfade">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c3 0 5-8 8-8s5 8 8 8h4"/><path d="M2 8c3 0 5 8 8 8s5-8 8-8h4" opacity="0.5"/></svg>
       </button>
-      <button id="btn-output" class="ctrl-btn" onclick="toggleOutputMenu(event)" title="Audio Output Device">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+      <button id="btn-eq-dock" class="ctrl-btn" onclick="setTab('eq')" title="Equalizer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 20v-7M5 9V4M12 20v-9M12 7V4M19 20v-5M19 11V4M2.5 13h5M9.5 7h5M16.5 15h5"/></svg>
       </button>
       <button id="btn-mute" class="ctrl-btn" onclick="toggleMute()" title="Mute">
         <svg id="ico-vol" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
@@ -3699,6 +3928,12 @@
     </div>
   </footer>
 </div>
+
+<!-- Compact Crossfade Popover -->
+<div id="crossfade-popover" class="xf-popover surface-card"></div>
+
+<!-- Online Users Popover -->
+<div id="presence-popover" class="presence-popover surface-card"></div>
 
 <!-- Output Device Picker Popover -->
 <div id="output-popover" class="out-popover surface-card">
@@ -3912,11 +4147,18 @@ const state = {
     progress_style:"pill", dynamic_ambient:true, ambient_bg_intensity:1.0,
     ambient_glow_intensity:1.0, ambient_transition_ms:1000,
     show_quality_badges:true, startup_tab:"home", show_notif_badge:true, show_chat_badge:true,
-    discord_rpc:true, discord_hide_paused:false, discord_client_id:"802958833214423081",
+    discord_rpc:true, discord_hide_paused:false, discord_show_button:true, discord_client_id:"802958833214423081",
     update_repo:"", auto_update_mode:"auto",
-    crossfade_enabled:true, crossfade_secs:4.0, crossfade_on_skip:true, crossfade_curve:"equal_power"
+    crossfade_enabled:true, crossfade_mode:"normal", crossfade_secs:4.0, crossfade_on_skip:true, crossfade_curve:"equal_power",
+    smart_crossfade_bpm:true, smart_crossfade_key:true, smart_crossfade_vocal_eq:true,
+    winter_theme:false, low_resource_mode:false,
+    presence_enabled:true, presence_invisible:false, presence_share_activity:true, presence_endpoint:""
   },
   appVersion: "0.1.0",
+  appRssMb: null,
+  windowMinimized: false,
+  smartCrossfade: { status: "idle", summary: "", next_title: "", plan: null },
+  presenceState: { status: "unconfigured", endpoint_configured: false, online_count: 0, users: [], error: null },
   updateState: {
     status: "idle",
     current_version: "0.1.0",
@@ -4261,7 +4503,7 @@ function applyAmbientCssVars(pal) {
 
 function updateDynamicAmbient(track) {
   const reqId = ++state.ambientReqId;
-  if (!track || state.ui.dynamic_ambient === false) {
+  if (!track || state.ui.dynamic_ambient === false || state.ui.low_resource_mode) {
     state.dynamicPalette = null;
     applyAmbientCssVars(null);
     return;
@@ -4420,10 +4662,15 @@ function applyUiVars() {
   shell.classList.toggle("maximized", !!state.isMaximized);
   shell.classList.toggle("light-theme", light);
   shell.classList.toggle("no-badges", u.show_quality_badges === false);
+  shell.classList.toggle("winter-theme", !!u.winter_theme);
+  shell.classList.toggle("low-resource", !!u.low_resource_mode);
   if (typeof applyAmbientCssVars === "function") applyAmbientCssVars(state.dynamicPalette);
   if (typeof paintVirtualLists === "function") paintVirtualLists(true);
   if (typeof updateDock === "function") updateDock();
   if (typeof updateTopBadges === "function") updateTopBadges();
+  if (typeof syncCrossfadeDockBtn === "function") syncCrossfadeDockBtn();
+  if (typeof syncOnlinePill === "function") syncOnlinePill();
+  if (typeof syncWinterSnow === "function") syncWinterSnow();
 }
 
 function fmtTime(sec) {
@@ -4549,13 +4796,17 @@ function findTrackAnywhere(id) {
 }
 
 function closeAllPopovers(exceptId) {
-  ["output-popover", "profile-popover", "queue-drawer", "notif-popover", "chat-popover"].forEach(id => {
+  ["output-popover", "profile-popover", "queue-drawer", "notif-popover", "chat-popover", "crossfade-popover", "presence-popover"].forEach(id => {
     if (id === exceptId) return;
     const el = document.getElementById(id);
     if (el) el.classList.remove("open");
   });
   const btnQ = document.getElementById("btn-queue");
   if (btnQ && exceptId !== "queue-drawer") btnQ.classList.remove("on");
+  const btnXf = document.getElementById("btn-crossfade");
+  if (btnXf && exceptId !== "crossfade-popover") syncCrossfadeDockBtn();
+  const btnOnl = document.getElementById("btn-online");
+  if (btnOnl && exceptId !== "presence-popover") btnOnl.classList.remove("active");
   const btnN = document.getElementById("btn-notifs");
   if (btnN && exceptId !== "notif-popover") btnN.classList.toggle("active", state.tab === "notifications");
   const btnC = document.getElementById("btn-chats");
@@ -4583,8 +4834,9 @@ function setTab(tab, fromAuto) {
   document.querySelectorAll(".nav-item").forEach(el => el.classList.remove("active"));
   const map = { search:"nav-search", home:"nav-discover", likes:"nav-likes", playlists:"nav-playlists", eq:"nav-eq", settings:"nav-settings" };
   if (map[tab] && document.getElementById(map[tab])) document.getElementById(map[tab]).classList.add("active");
-  const btnNow = document.getElementById("btn-now");
-  if (btnNow) btnNow.classList.toggle("on", tab === "now");
+  const btnEqDock = document.getElementById("btn-eq-dock");
+  if (btnEqDock) btnEqDock.classList.toggle("on", tab === "eq");
+  if (tab === "settings") sendIpc({ type: "request_system_metrics" });
   renderContent();
 }
 
@@ -4770,10 +5022,43 @@ function doSearch() {
   sendIpc({ type: "search_all", query: q });
 }
 
-function setStatus(text, isErr) {
+function findUserPermalinkAnywhere(uid) {
+  if (!uid) return "https://soundcloud.com";
+  const pool = [];
+  if (state.profileData && state.profileData.profile) pool.push(state.profileData.profile);
+  if (state.home && Array.isArray(state.home.artists_to_follow)) pool.push(...state.home.artists_to_follow);
+  if (state.searchData && Array.isArray(state.searchData.users)) pool.push(...state.searchData.users);
+  if (Array.isArray(state.conversations)) {
+    state.conversations.forEach(c => { if (c && c.other_user) pool.push(c.other_user); });
+  }
+  const u = pool.find(x => x && x.id === uid);
+  if (u && u.permalink_url) return u.permalink_url;
+  if (u && u.username) return "https://soundcloud.com/" + u.username;
+  return "https://soundcloud.com";
+}
+
+function setStatus(text, isErr, action) {
   const el = document.getElementById("status-pill");
   el.textContent = text || "";
+  el.title = text || "";
   el.classList.toggle("err", !!isErr);
+  let btn = document.getElementById("status-action-btn");
+  if (!btn && el && el.parentNode) {
+    btn = document.createElement("button");
+    btn.id = "status-action-btn";
+    btn.className = "status-action-btn";
+    el.insertAdjacentElement("afterend", btn);
+  }
+  if (btn) {
+    if (action && action.label && typeof action.onClick === "function") {
+      btn.textContent = action.label;
+      btn.onclick = action.onClick;
+      btn.style.display = "inline-flex";
+    } else {
+      btn.style.display = "none";
+      btn.onclick = null;
+    }
+  }
 }
 
 function updateSidebar() {
@@ -4889,6 +5174,7 @@ function repositionOpenPopovers() {
   positionPopoverUnder("avatar-btn", "profile-popover");
   positionPopoverUnder("btn-notifs", "notif-popover");
   positionPopoverUnder("btn-chats", "chat-popover");
+  positionPopoverUnder("btn-online", "presence-popover");
 }
 
 function onAvatarClick(ev) {
@@ -4952,6 +5238,11 @@ function renderProfilePopover() {
       ${countSpan(cntTracks)}
     </button>
     <div class="pp-sep"></div>
+    <button class="pp-item" onclick="toggleLowResourceQuick()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      <span>Low Resource Mode</span>
+      <span class="pp-count" style="color:${state.ui.low_resource_mode ? 'var(--positive)' : 'var(--text-muted)'}">${state.ui.low_resource_mode ? 'ON' : 'OFF'}</span>
+    </button>
     <button class="pp-item" onclick="closeAllPopovers(); setTab('settings')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
       <span>Settings / Account</span>
@@ -5522,8 +5813,9 @@ function paintVirtualLists(force) {
     const scRect = sc.getBoundingClientRect();
     const visTop = Math.max(0, scRect.top - elRect.top);
     const visH = Math.max(260, scRect.height);
-    const start = Math.max(0, Math.floor(visTop / rowH) - 6);
-    const end = Math.min(total, Math.ceil((visTop + visH) / rowH) + 8);
+    const over = state.ui.low_resource_mode ? 2 : 6;
+    const start = Math.max(0, Math.floor(visTop / rowH) - over);
+    const end = Math.min(total, Math.ceil((visTop + visH) / rowH) + over + 2);
     const rangeKey = `${start}:${end}:${total}:${rowH}:${curId}:${isPlaying}`;
     if (!force && host.dataset.rkey === rangeKey) return;
     host.dataset.rkey = rangeKey;
@@ -5783,11 +6075,21 @@ function resetUiDefaults() {
     show_chat_badge: true,
     discord_rpc: true,
     discord_hide_paused: false,
+    discord_show_button: true,
     discord_client_id: "802958833214423081",
     crossfade_enabled: true,
+    crossfade_mode: "normal",
     crossfade_secs: 4.0,
     crossfade_on_skip: true,
-    crossfade_curve: "equal_power"
+    crossfade_curve: "equal_power",
+    smart_crossfade_bpm: true,
+    smart_crossfade_key: true,
+    smart_crossfade_vocal_eq: true,
+    winter_theme: false,
+    low_resource_mode: false,
+    presence_enabled: true,
+    presence_invisible: false,
+    presence_share_activity: true
   });
   applyUiVars();
   sendIpc({ type: "update_ui_settings", ui: state.ui });
@@ -6124,6 +6426,359 @@ function renderHexChip(label, key, value) {
   </label>`;
 }
 
+function getEffectiveCrossfadeMode() {
+  const raw = String(state.ui.crossfade_mode || "").toLowerCase();
+  if (raw === "off" || raw === "normal" || raw === "smart") {
+    if (state.ui.crossfade_enabled === false && raw === "normal") return "off";
+    return raw;
+  }
+  return state.ui.crossfade_enabled === false ? "off" : "normal";
+}
+
+function setCrossfadeMode(mode) {
+  const clean = (mode === "off" || mode === "smart") ? mode : "normal";
+  state.ui.crossfade_mode = clean;
+  state.ui.crossfade_enabled = clean !== "off";
+  applyUiVars();
+  sendIpc({ type: "update_ui_settings", ui: state.ui });
+  if (document.getElementById("crossfade-popover")?.classList.contains("open")) {
+    renderCrossfadePopover();
+  }
+  if (state.tab === "settings") renderContent();
+}
+
+function syncCrossfadeDockBtn() {
+  const btn = document.getElementById("btn-crossfade");
+  if (!btn) return;
+  const mode = getEffectiveCrossfadeMode();
+  const secs = Math.min(12, Math.max(1, Number(state.ui.crossfade_secs ?? 4.0)));
+  btn.classList.toggle("on", mode !== "off");
+  btn.title = mode === "smart"
+    ? `Smart Crossfade (${secs.toFixed(1)}s)`
+    : (mode === "normal" ? `Crossfade: ${secs.toFixed(1)}s` : "Crossfade: Off");
+}
+
+function toggleCrossfadePopover(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById("crossfade-popover");
+  if (!pop) return;
+  const open = !pop.classList.contains("open");
+  closeAllPopovers(open ? "crossfade-popover" : null);
+  pop.classList.toggle("open", open);
+  const btn = document.getElementById("btn-crossfade");
+  if (btn) btn.classList.toggle("on", open || getEffectiveCrossfadeMode() !== "off");
+  if (open) renderCrossfadePopover();
+}
+
+function renderCrossfadePopover() {
+  const host = document.getElementById("crossfade-popover");
+  if (!host) return;
+  const mode = getEffectiveCrossfadeMode();
+  const secs = Math.min(12, Math.max(1, Number(state.ui.crossfade_secs ?? 4.0)));
+  const curve = state.ui.crossfade_curve === "linear" ? "linear" : "equal_power";
+  const skipOn = state.ui.crossfade_on_skip !== false;
+  const sc = state.smartCrossfade || {};
+  const plan = sc.plan;
+
+  let detailHtml = "";
+  if (mode === "smart") {
+    let dotClass = "";
+    let headTxt = "Smart Crossfade ready";
+    let metaTxt = "Analyses upcoming track when queued.";
+    if (sc.status === "waiting") {
+      headTxt = "Awaiting next track";
+      metaTxt = sc.summary || "Add another track to the queue to analyze transition compatibility.";
+    } else if (sc.status === "analyzing") {
+      dotClass = "partial";
+      headTxt = "Analyzing transition...";
+      metaTxt = sc.summary || "Checking BPM, key, energy, rhythm & vocal-band headroom.";
+    } else if (plan) {
+      if (plan.tier === "perfect_match") dotClass = "perfect";
+      else if (plan.tier === "partial_match") dotClass = "partial";
+      headTxt = `${plan.summary || "Analyzed"} (${plan.score}%)`;
+      const parts = [];
+      if (plan.outgoing_bpm || plan.incoming_bpm) {
+        parts.push(`BPM: ${plan.outgoing_bpm || "?"} → ${plan.incoming_bpm || "?"}`);
+      }
+      if (plan.outgoing_key || plan.incoming_key) {
+        parts.push(`Key: ${plan.outgoing_key || "?"} → ${plan.incoming_key || "?"}`);
+      }
+      if (Array.isArray(plan.reasons) && plan.reasons.length) {
+        parts.push(plan.reasons.slice(0, 2).join(" · "));
+      }
+      metaTxt = (sc.next_title ? `Next: ${sc.next_title} · ` : "") + (parts.join(" · ") || "Standard fade fallback ready");
+    }
+    detailHtml = `
+      <div class="xf-smart-card">
+        <div class="xf-smart-head"><span class="xf-tier-dot ${dotClass}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(headTxt)}</span></div>
+        <div class="xf-smart-meta">${esc(metaTxt)}</div>
+      </div>`;
+  }
+
+  const slidersHtml = mode === "off" ? `
+      <div class="xf-smart-meta" style="padding:2px 2px;">Tracks play back-to-back cleanly without overlap.</div>
+    ` : `
+      <div class="xf-mini-row">
+        <span>Duration</span>
+        <div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end;">
+          <input class="pref-range" style="width:118px;" type="range" min="1" max="12" step="0.5" value="${secs}" oninput="updateUi('crossfade_secs', parseFloat(this.value)); this.nextElementSibling.textContent=Number(this.value).toFixed(1)+'s'"/>
+          <span class="pref-val" style="min-width:34px;text-align:right;">${secs.toFixed(1)}s</span>
+        </div>
+      </div>
+      <div class="xf-mini-row">
+        <span>Curve</span>
+        <div class="pref-seg" style="padding:2px;">
+          <button class="pref-seg-btn ${curve==='equal_power'?'active':''}" style="height:22px;font-size:11px;padding:0 8px;" onclick="updateUi('crossfade_curve', 'equal_power'); renderCrossfadePopover()">Equal Power</button>
+          <button class="pref-seg-btn ${curve==='linear'?'active':''}" style="height:22px;font-size:11px;padding:0 8px;" onclick="updateUi('crossfade_curve', 'linear'); renderCrossfadePopover()">Linear</button>
+        </div>
+      </div>
+      <div class="xf-mini-row">
+        <span>Fade on manual skip</span>
+        <div class="switch ${skipOn ? 'on' : ''}" style="cursor:pointer;transform:scale(0.86);transform-origin:right center;" onclick="updateUi('crossfade_on_skip', !(state.ui.crossfade_on_skip !== false)); renderCrossfadePopover()"></div>
+      </div>
+    `;
+
+  host.innerHTML = `
+    <div class="xf-pop-head">
+      <span>Audio Transition</span>
+      <button class="pop-link" style="font-size:11px;" onclick="closeAllPopovers(); state.settingsCategory='playback'; setTab('settings')">Settings</button>
+    </div>
+    <div class="xf-mode-row">
+      <button class="xf-mode-btn ${mode==='off'?'active':''}" onclick="setCrossfadeMode('off')">Off</button>
+      <button class="xf-mode-btn ${mode==='normal'?'active':''}" onclick="setCrossfadeMode('normal')">Normal</button>
+      <button class="xf-mode-btn ${mode==='smart'?'active':''}" onclick="setCrossfadeMode('smart')">Smart</button>
+    </div>
+    ${detailHtml}
+    ${slidersHtml}
+  `;
+}
+
+function syncOnlinePill() {
+  const btn = document.getElementById("btn-online");
+  const lbl = document.getElementById("online-pill-label");
+  if (!btn || !lbl) return;
+  const p = state.presenceState || {};
+  const inv = !!state.ui.presence_invisible;
+  const en = state.ui.presence_enabled !== false;
+  btn.classList.remove("connected", "invisible");
+  if (inv) {
+    btn.classList.add("invisible");
+    lbl.textContent = "Invisible";
+    btn.title = "Online presence hidden (Invisible Mode)";
+  } else if (!en) {
+    lbl.textContent = "Presence off";
+    btn.title = "Online presence disabled in Privacy settings";
+  } else if (p.status === "online") {
+    btn.classList.add("connected");
+    lbl.textContent = `${p.online_count || 0} online`;
+    btn.title = "View currently online RustCloud listeners";
+  } else if (p.status === "error") {
+    lbl.textContent = "Offline";
+    btn.title = p.error || "Could not reach presence server";
+  } else {
+    lbl.textContent = "Online";
+    btn.title = "Online presence (configure backend in Privacy settings)";
+  }
+}
+
+function togglePresencePopover(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById("presence-popover");
+  if (!pop) return;
+  const open = !pop.classList.contains("open");
+  closeAllPopovers(open ? "presence-popover" : null);
+  pop.classList.toggle("open", open);
+  const btn = document.getElementById("btn-online");
+  if (btn) btn.classList.toggle("active", open);
+  if (open) {
+    renderPresencePopover();
+    positionPopoverUnder("btn-online", "presence-popover");
+    if (state.presenceState?.endpoint_configured && !state.ui.presence_invisible && state.ui.presence_enabled !== false) {
+      sendIpc({ type: "refresh_presence" });
+    }
+  }
+}
+
+function toggleInvisibleModeQuick() {
+  updateUi("presence_invisible", !state.ui.presence_invisible);
+  renderPresencePopover();
+  if (state.tab === "settings") renderContent();
+}
+
+function renderPresencePopover() {
+  const host = document.getElementById("presence-popover");
+  if (!host) return;
+  const p = state.presenceState || {};
+  const inv = !!state.ui.presence_invisible;
+  const en = state.ui.presence_enabled !== false;
+
+  let bodyHtml = "";
+  if (inv) {
+    bodyHtml = `<div class="pop-empty">Invisible Mode is enabled. You are hidden and no heartbeats are sent.</div>`;
+  } else if (!en) {
+    bodyHtml = `<div class="pop-empty">Online visibility is turned off in Privacy settings.</div>`;
+  } else if (!p.endpoint_configured) {
+    bodyHtml = `
+      <div class="pop-empty" style="text-align:left;line-height:1.48;padding:16px 14px;">
+        <div style="font-weight:600;color:var(--text);margin-bottom:4px;">Presence server not configured</div>
+        <div>No fake online users are simulated. Deploy the reference Cloudflare Worker (<code>backend/presence-worker</code>) and enter its HTTPS URL in <b>Settings → Privacy</b>.</div>
+      </div>`;
+  } else if (p.status === "error") {
+    bodyHtml = `<div class="pop-empty">${esc(p.error || "Unable to reach presence server.")}</div>`;
+  } else if (!p.users || !p.users.length) {
+    bodyHtml = `<div class="pop-empty">No other RustCloud users online right now.</div>`;
+  } else {
+    bodyHtml = p.users.map(u => {
+      const av = u.avatar_url
+        ? `<img class="pres-av" src="${esc(u.avatar_url)}" loading="lazy" decoding="async"/>`
+        : `<div class="pres-av">${esc((u.display_name || "L")[0].toUpperCase())}</div>`;
+      const act = (u.activity && u.activity.title)
+        ? `${u.activity.title}${u.activity.artist ? ' · ' + u.activity.artist : ''}`
+        : "Online on RustCloud";
+      return `
+        <div class="pres-user-row">
+          ${av}
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:12.5px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.display_name)}</div>
+            <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(act)}</div>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  host.innerHTML = `
+    <div class="pop-head">
+      <span class="pop-title">Online Users${p.status === 'online' && !inv ? ` (${p.online_count || 0})` : ''}</span>
+      <div style="display:flex;align-items:center;gap:4px;">
+        ${p.endpoint_configured && !inv && en ? `<button class="pop-link" onclick="sendIpc({type:'refresh_presence'})">Refresh</button>` : ""}
+        <button class="pop-link" onclick="toggleInvisibleModeQuick()">${inv ? "Go visible" : "Invisible"}</button>
+      </div>
+    </div>
+    <div class="pop-scroll" style="max-height:280px;">${bodyHtml}</div>
+    <div class="pop-foot">
+      <button class="pop-link" style="width:100%;text-align:center;" onclick="closeAllPopovers(); state.settingsCategory='privacy'; setTab('settings')">Privacy &amp; Presence Settings</button>
+    </div>
+  `;
+}
+
+function toggleLowResourceMode(enabled) {
+  state.ui.low_resource_mode = !!enabled;
+  if (state.ui.low_resource_mode) {
+    while (state.artColorCache.size > 24) {
+      const k = state.artColorCache.keys().next().value;
+      if (k !== undefined) state.artColorCache.delete(k); else break;
+    }
+    while (state.searchCache.size > 8) {
+      const k = state.searchCache.keys().next().value;
+      if (k !== undefined) state.searchCache.delete(k); else break;
+    }
+  }
+  updateDynamicAmbient(state.currentTrack);
+  applyUiVars();
+  sendIpc({ type: "update_ui_settings", ui: state.ui });
+  setTimeout(() => sendIpc({ type: "request_system_metrics" }), 180);
+  if (document.getElementById("profile-popover")?.classList.contains("open")) renderProfilePopover();
+  if (state.tab === "settings") renderContent();
+}
+
+function toggleLowResourceQuick() {
+  toggleLowResourceMode(!state.ui.low_resource_mode);
+}
+
+function savePresenceEndpoint() {
+  const inp = document.getElementById("pres-endpoint-input");
+  if (!inp) return;
+  const val = inp.value.trim();
+  state.ui.presence_endpoint = val;
+  applyUiVars();
+  sendIpc({ type: "update_ui_settings", ui: state.ui });
+  setTimeout(() => sendIpc({ type: "refresh_presence" }), 120);
+  renderContent();
+}
+
+/* Lightweight Winter Snow Renderer (capped <= 28 particles, pauses automatically when hidden/minimized/reduced-motion) */
+let winterRaf = null;
+let winterFlakes = [];
+let winterLastTs = 0;
+
+function initWinterFlakes(w, h) {
+  const count = Math.min(28, Math.max(14, Math.floor((w * h) / 48000)));
+  winterFlakes = Array.from({ length: count }, () => ({
+    x: Math.random() * w,
+    y: Math.random() * h,
+    r: 0.9 + Math.random() * 1.4,
+    vy: 14 + Math.random() * 20,
+    drift: (Math.random() - 0.5) * 10,
+    phase: Math.random() * Math.PI * 2,
+    alpha: 0.14 + Math.random() * 0.24
+  }));
+}
+
+function syncWinterSnow() {
+  const canvas = document.getElementById("winter-canvas");
+  if (!canvas) return;
+  const rm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const active = !!(state.ui.winter_theme && !state.ui.low_resource_mode && !state.windowMinimized && !document.hidden && !rm);
+  if (!active) {
+    if (winterRaf) {
+      cancelAnimationFrame(winterRaf);
+      winterRaf = null;
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+  if (winterRaf) return;
+  winterLastTs = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.05, Math.max(0.004, (now - winterLastTs) / 1000));
+    winterLastTs = now;
+    const stillActive = !!(state.ui.winter_theme && !state.ui.low_resource_mode && !state.windowMinimized && !document.hidden);
+    if (!stillActive) {
+      winterRaf = null;
+      return;
+    }
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      initWinterFlakes(w, h);
+    } else if (!winterFlakes.length) {
+      initWinterFlakes(w, h);
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < winterFlakes.length; i++) {
+        const f = winterFlakes[i];
+        f.phase += dt * 0.85;
+        f.y += f.vy * dt;
+        f.x += (Math.sin(f.phase) * 8 + f.drift) * dt;
+        if (f.y > h + 4) { f.y = -4; f.x = Math.random() * w; }
+        if (f.x < -4) f.x = w + 4;
+        else if (f.x > w + 4) f.x = -4;
+        ctx.fillStyle = `rgba(222, 238, 255, ${f.alpha})`;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    winterRaf = requestAnimationFrame(step);
+  };
+  winterRaf = requestAnimationFrame(step);
+}
+
+if (!window.__RC_WINTER_VIS_HOOK__) {
+  window.__RC_WINTER_VIS_HOOK__ = true;
+  document.addEventListener("visibilitychange", () => syncWinterSnow());
+  if (window.matchMedia) {
+    try {
+      window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => syncWinterSnow());
+    } catch (_) {}
+  }
+}
+
 function renderSettings() {
   const u = state.ui;
   const cat = state.settingsCategory || "all";
@@ -6133,7 +6788,8 @@ function renderSettings() {
   const bgPct = Math.round(Number(u.ambient_bg_intensity ?? 1.0) * 100);
   const glowPct = Math.round(Number(u.ambient_glow_intensity ?? 1.0) * 100);
   const transMs = Number(u.ambient_transition_ms ?? 1000);
-  const xfOn = u.crossfade_enabled !== false;
+  const xfMode = getEffectiveCrossfadeMode();
+  const xfOn = xfMode !== "off";
   const xfSecs = Math.min(12, Math.max(1, Number(u.crossfade_secs ?? 4.0)));
   const xfSkipOn = u.crossfade_on_skip !== false;
   const xfCurve = u.crossfade_curve === "linear" ? "linear" : "equal_power";
@@ -6153,6 +6809,8 @@ function renderSettings() {
     { id: "account",       label: "Account" },
     { id: "playback",      label: "Playback & Audio" },
     { id: "appearance",    label: "Appearance" },
+    { id: "performance",   label: "Performance" },
+    { id: "privacy",       label: "Privacy" },
     { id: "library",       label: "Library" },
     { id: "behavior",      label: "Behavior" },
     { id: "notifications", label: "Notifications" },
@@ -6217,6 +6875,21 @@ function renderSettings() {
       </div>
     </div>`;
 
+  const smartPlan = state.smartCrossfade && state.smartCrossfade.plan;
+  const smartStatusText = xfMode === "smart"
+    ? (smartPlan ? `${smartPlan.summary} (${smartPlan.score}%)` : (state.smartCrossfade?.summary || "Waiting for upcoming queue pair"))
+    : "Enable Smart Crossfade above to analyze track compatibility";
+
+  const rssLabel = state.appRssMb != null
+    ? `${Number(state.appRssMb).toFixed(1)} MB native Rust host process`
+    : "Click Refresh to measure host RAM usage";
+  const presSt = state.presenceState || {};
+  const presStatusLine = u.presence_invisible
+    ? "Invisible Mode active — heartbeats paused"
+    : (presSt.endpoint_configured
+      ? (presSt.status === "online" ? `Connected · ${presSt.online_count || 0} online` : (presSt.error || "Ready"))
+      : "No presence server configured yet (zero fake users)");
+
   return `
     <div class="view-wrap prefs-wrap">
       <div class="page-header">
@@ -6258,6 +6931,15 @@ function renderSettings() {
           </div>
           <div class="pref-row">
             <div class="pref-key">
+              <div class="pref-name">Now Playing &amp; Comments view</div>
+              <div class="pref-desc">You can also click the bottom dock cover art or track title anytime</div>
+            </div>
+            <div class="pref-ctrl">
+              <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="openNowPlayingTab('upnext')">Open Now Playing</button>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-key">
               <div class="pref-name">Equalizer</div>
               <div class="pref-desc">${state.eq.enabled ? `Enabled · Preset: ${esc(state.eq.active_preset || 'Flat')}` : "Bypassed"}</div>
             </div>
@@ -6283,17 +6965,21 @@ function renderSettings() {
           </div>
           <div class="pref-row">
             <div class="pref-key">
-              <div class="pref-name">Crossfade tracks</div>
-              <div class="pref-desc">Smoothly overlap and blend audio transitions between songs</div>
+              <div class="pref-name">Crossfade mode</div>
+              <div class="pref-desc">Off, standard overlap, or Smart compatibility-aware transitions</div>
             </div>
             <div class="pref-ctrl">
-              <div class="switch ${xfOn ? 'on' : ''}" style="cursor:pointer" onclick="updateUi('crossfade_enabled', !(state.ui.crossfade_enabled !== false)); renderContent()"></div>
+              <div class="pref-seg">
+                <button class="pref-seg-btn ${xfMode==='off'?'active':''}" onclick="setCrossfadeMode('off')">Off</button>
+                <button class="pref-seg-btn ${xfMode==='normal'?'active':''}" onclick="setCrossfadeMode('normal')">Normal</button>
+                <button class="pref-seg-btn ${xfMode==='smart'?'active':''}" onclick="setCrossfadeMode('smart')">Smart</button>
+              </div>
             </div>
           </div>
           <div class="pref-row ${xfOn ? '' : 'is-disabled'}">
             <div class="pref-key">
               <div class="pref-name">Crossfade duration</div>
-              <div class="pref-desc">Overlap length when transitioning automatically to the next track</div>
+              <div class="pref-desc">Target overlap length when transitioning automatically to the next track</div>
             </div>
             <div class="pref-ctrl">
               <div class="pref-range-wrap">
@@ -6323,13 +7009,58 @@ function renderSettings() {
               </div>
             </div>
           </div>
+          <div class="pref-row ${xfMode==='smart' ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Smart transition status</div>
+              <div class="pref-desc">${esc(smartStatusText)}</div>
+            </div>
+            <div class="pref-ctrl">
+              <span class="q-badge">${xfMode === 'smart' ? (smartPlan ? smartPlan.tier.replace('_',' ') : 'Idle') : 'Off'}</span>
+            </div>
+          </div>
+          <div class="pref-row ${xfMode==='smart' ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">BPM &amp; tempo matching</div>
+              <div class="pref-desc">Match 1x, half-time (0.5x) &amp; double-time (2x) tempo; falls back cleanly on clash</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.smart_crossfade_bpm !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('smart_crossfade_bpm', !(state.ui.smart_crossfade_bpm !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${xfMode==='smart' ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Musical key compatibility</div>
+              <div class="pref-desc">Camelot harmonic matching from key metadata &amp; lightweight chromagram</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.smart_crossfade_key !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('smart_crossfade_key', !(state.ui.smart_crossfade_key !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${xfMode==='smart' ? '' : 'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Vocal-aware EQ blending</div>
+              <div class="pref-desc">Bass-swap + subtle vocal-band EQ headroom only when compatibility is high</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.smart_crossfade_vocal_eq !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('smart_crossfade_vocal_eq', !(state.ui.smart_crossfade_vocal_eq !== false)); renderContent()"></div>
+            </div>
+          </div>
         </div>
       </section>` : ""}
 
       ${showSec("appearance") ? `
       <section class="pref-sec">
-        <div class="pref-label">Appearance & Typography</div>
+        <div class="pref-label">Appearance &amp; Typography</div>
         <div class="pref-group">
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Winter Theme</div>
+              <div class="pref-desc">Restrained cool winter glow &amp; subtle falling snow (auto-pauses when hidden or reduced-motion)</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${u.winter_theme ? 'on' : ''}" style="cursor:pointer" onclick="updateUi('winter_theme', !state.ui.winter_theme); renderContent()"></div>
+            </div>
+          </div>
           <div class="pref-row">
             <div class="pref-key">
               <div class="pref-name">Color theme</div>
@@ -6396,7 +7127,7 @@ function renderSettings() {
           <div class="pref-row">
             <div class="pref-key">
               <div class="pref-name">Dynamic ambient backdrop</div>
-              <div class="pref-desc">Tint background & active accents from the playing cover art</div>
+              <div class="pref-desc">Tint background &amp; active accents from the playing cover art</div>
             </div>
             <div class="pref-ctrl">
               <div class="switch ${dynOn?'on':''}" style="cursor:pointer" onclick="updateUi('dynamic_ambient', !(state.ui.dynamic_ambient !== false)); updateDynamicAmbient(state.currentTrack); renderContent()"></div>
@@ -6445,12 +7176,12 @@ function renderSettings() {
       </section>
 
       <section class="pref-sec">
-        <div class="pref-label">Window & Surface</div>
+        <div class="pref-label">Window &amp; Surface</div>
         <div class="pref-group">
           <div class="pref-row">
             <div class="pref-key">
               <div class="pref-name">Backdrop material</div>
-              <div class="pref-desc">Desktop window compositing translucency</div>
+              <div class="pref-desc">Desktop window compositing translucency${u.low_resource_mode ? ' (overridden to Solid by Low Resource Mode)' : ''}</div>
             </div>
             <div class="pref-ctrl">
               <div class="pref-seg">
@@ -6503,6 +7234,76 @@ function renderSettings() {
                 <input class="pref-range" type="range" min="4" max="24" step="1" value="${u.corner_radius}" oninput="updateUi('corner_radius', parseFloat(this.value)); this.nextElementSibling.textContent=Math.round(this.value)+' px'"/>
                 <span class="pref-val">${Math.round(u.corner_radius)} px</span>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>` : ""}
+
+      ${showSec("performance") ? `
+      <section class="pref-sec">
+        <div class="pref-label">Performance</div>
+        <div class="pref-group">
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Low Resource Mode</div>
+              <div class="pref-desc">Stops snow/CSS animations, switches DWM backdrop to solid, throttles UI ticks (2 Hz), trims caches &amp; uses lightweight metadata crossfades without affecting audio quality</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${u.low_resource_mode ? 'on' : ''}" style="cursor:pointer" onclick="toggleLowResourceQuick()"></div>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Measured host memory</div>
+              <div class="pref-desc">${esc(rssLabel)} · artwork &amp; list virtual caches (${state.artColorCache.size} palettes, ${state.searchCache.size} queries)</div>
+            </div>
+            <div class="pref-ctrl">
+              <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="sendIpc({type:'request_system_metrics'})">Refresh RAM</button>
+              <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 12px;" onclick="clearAllCaches()">Trim Caches</button>
+            </div>
+          </div>
+        </div>
+      </section>` : ""}
+
+      ${showSec("privacy") ? `
+      <section class="pref-sec">
+        <div class="pref-label">Privacy &amp; Online Presence</div>
+        <div class="pref-group">
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Online visibility</div>
+              <div class="pref-desc">${esc(presStatusLine)} · only anonymous install ID, public display name &amp; optional track title are ever sent (never tokens or IPs)</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.presence_enabled !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('presence_enabled', !(state.ui.presence_enabled !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${(u.presence_enabled !== false)?'':'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Invisible Mode</div>
+              <div class="pref-desc">Hide yourself from the Online Users count &amp; list and pause heartbeats</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${u.presence_invisible?'on':''}" style="cursor:pointer" onclick="updateUi('presence_invisible', !state.ui.presence_invisible); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${(u.presence_enabled !== false && !u.presence_invisible)?'':'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Share current listening activity</div>
+              <div class="pref-desc">Allow online RustCloud listeners to see the track you are currently playing</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.presence_share_activity !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('presence_share_activity', !(state.ui.presence_share_activity !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row">
+            <div class="pref-key">
+              <div class="pref-name">Presence server URL (HTTPS)</div>
+              <div class="pref-desc">Optional Cloudflare Worker backend URL from <code>backend/presence-worker</code></div>
+            </div>
+            <div class="pref-ctrl">
+              <input id="pres-endpoint-input" class="setting-select" style="width:220px;font-family:var(--font-mono);font-size:11.5px;" type="text" value="${esc(u.presence_endpoint || '')}" placeholder="https://presence....workers.dev" onkeydown="if(event.key==='Enter') savePresenceEndpoint()" />
+              <button class="btn-secondary" style="height:28px;font-size:12px;padding:0 11px;" onclick="savePresenceEndpoint()">Save</button>
             </div>
           </div>
         </div>
@@ -6584,6 +7385,15 @@ function renderSettings() {
             </div>
             <div class="pref-ctrl">
               <div class="switch ${(u.discord_rpc !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('discord_rpc', !(state.ui.discord_rpc !== false)); renderContent()"></div>
+            </div>
+          </div>
+          <div class="pref-row ${(u.discord_rpc !== false)?'':'is-disabled'}">
+            <div class="pref-key">
+              <div class="pref-name">Show &ldquo;Listen on RustCloud&rdquo; button</div>
+              <div class="pref-desc">Include a button in Discord Rich Presence linking to RustCloud website</div>
+            </div>
+            <div class="pref-ctrl">
+              <div class="switch ${(u.discord_show_button !== false)?'on':''}" style="cursor:pointer" onclick="updateUi('discord_show_button', !(state.ui.discord_show_button !== false)); renderContent()"></div>
             </div>
           </div>
           <div class="pref-row ${(u.discord_rpc !== false)?'':'is-disabled'}">
@@ -6693,7 +7503,7 @@ function renderSettings() {
         <div class="pref-group">
           <div class="pref-row">
             <div class="pref-key">
-              <div class="pref-name">Artwork & link caches</div>
+              <div class="pref-name">Artwork &amp; link caches</div>
               <div class="pref-desc">Clear decoded album palettes, cover proxy cache, and resolved chat links</div>
             </div>
             <div class="pref-ctrl">
@@ -6731,6 +7541,9 @@ function applyThemePreset(id) {
 let uiIpcTimer = null;
 function updateUi(key, val) {
   state.ui[key] = val;
+  if (key === "crossfade_enabled") {
+    state.ui.crossfade_mode = val ? (state.ui.crossfade_mode === "smart" ? "smart" : "normal") : "off";
+  }
   applyUiVars();
   if (uiIpcTimer) clearTimeout(uiIpcTimer);
   uiIpcTimer = setTimeout(() => {
@@ -6739,14 +7552,19 @@ function updateUi(key, val) {
   }, 95);
 }
 
-function updatePlayingCardHighlights() {
+let lastCardHighlightKey = "";
+function updatePlayingCardHighlights(force) {
   const curId = state.currentTrack ? state.currentTrack.id : 0;
+  const isPlaying = !!state.audio.is_playing;
+  const nextKey = `${curId}:${isPlaying ? 1 : 0}`;
+  if (!force && lastCardHighlightKey === nextKey) return;
+  lastCardHighlightKey = nextKey;
   document.querySelectorAll(".media-card[data-tid]").forEach(el => {
     const tid = Number(el.dataset.tid);
     el.classList.toggle("playing-card", !!curId && tid === curId);
     const fab = el.querySelector(".card-play-fab");
     if (fab) {
-      fab.innerHTML = (curId && tid === curId && state.audio.is_playing)
+      fab.innerHTML = (curId && tid === curId && isPlaying)
         ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
         : '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     }
@@ -7586,6 +8404,7 @@ function renderOutputPopover() {
 function toggleOutputMenu(ev) {
   if (ev) ev.stopPropagation();
   const pop = document.getElementById("output-popover");
+  if (!pop) return;
   const open = !pop.classList.contains("open");
   closeAllPopovers(open ? "output-popover" : null);
   pop.classList.toggle("open", open);
@@ -8686,6 +9505,18 @@ document.addEventListener("click", (e) => {
     qDr.classList.remove("open");
     if (qBtn) qBtn.classList.remove("on");
   }
+  const xfPop = document.getElementById("crossfade-popover");
+  const xfBtn = document.getElementById("btn-crossfade");
+  if (xfPop && xfPop.classList.contains("open") && !xfPop.contains(e.target) && (!xfBtn || !xfBtn.contains(e.target))) {
+    xfPop.classList.remove("open");
+    syncCrossfadeDockBtn();
+  }
+  const presPop = document.getElementById("presence-popover");
+  const onlBtn = document.getElementById("btn-online");
+  if (presPop && presPop.classList.contains("open") && !presPop.contains(e.target) && (!onlBtn || !onlBtn.contains(e.target))) {
+    presPop.classList.remove("open");
+    if (onlBtn) onlBtn.classList.remove("active");
+  }
   const attachPop = document.getElementById("chat-attach-pop");
   if (attachPop && state.chatAttachOpen && !attachPop.contains(e.target) && !e.target.closest?.("button[title='Attach Track']")) {
     state.chatAttachOpen = false;
@@ -8706,14 +9537,70 @@ window.__RC_ON_EVENT__ = function(ev) {
       state.isMaximized = !!ev.value;
       applyUiVars();
       break;
+    case "window_minimized":
+      state.windowMinimized = !!ev.value;
+      syncWinterSnow();
+      break;
+    case "smart_crossfade_status":
+      state.smartCrossfade = {
+        status: ev.status || "idle",
+        summary: ev.summary || "",
+        next_title: ev.next_title || "",
+        plan: ev.plan || null
+      };
+      if (document.getElementById("crossfade-popover")?.classList.contains("open")) {
+        renderCrossfadePopover();
+      }
+      if (state.tab === "settings" && (state.settingsCategory === "playback" || state.settingsCategory === "all")) {
+        const mc = document.getElementById("content");
+        const prevTop = mc ? mc.scrollTop : 0;
+        renderContent();
+        if (mc) mc.scrollTop = prevTop;
+      }
+      break;
+    case "presence_state":
+      state.presenceState = {
+        status: ev.status || "unconfigured",
+        endpoint_configured: !!ev.endpoint_configured,
+        online_count: Number(ev.online_count || 0),
+        users: Array.isArray(ev.users) ? ev.users : [],
+        error: ev.error || null
+      };
+      syncOnlinePill();
+      if (document.getElementById("presence-popover")?.classList.contains("open")) {
+        renderPresencePopover();
+      }
+      if (state.tab === "settings" && state.settingsCategory === "privacy") {
+        const activeId = document.activeElement ? document.activeElement.id : "";
+        if (activeId !== "pres-endpoint-input") {
+          const mc = document.getElementById("content");
+          const prevTop = mc ? mc.scrollTop : 0;
+          renderContent();
+          if (mc) mc.scrollTop = prevTop;
+        }
+      }
+      break;
+    case "system_metrics":
+      if (ev.app_rss_mb != null) state.appRssMb = ev.app_rss_mb;
+      if (state.tab === "settings" && (state.settingsCategory === "performance" || state.settingsCategory === "all")) {
+        const mc = document.getElementById("content");
+        const prevTop = mc ? mc.scrollTop : 0;
+        renderContent();
+        if (mc) mc.scrollTop = prevTop;
+      }
+      break;
     case "init_config":
       state.ui = Object.assign(state.ui, ev.ui || {});
       if (ev.app_version) state.appVersion = ev.app_version;
+      if (ev.app_rss_mb != null) state.appRssMb = ev.app_rss_mb;
       if (Array.isArray(ev.installed_fonts)) {
         state.installedFonts = new Set(ev.installed_fonts.map(x => String(x).toLowerCase()));
       }
       if (!ev.ui || !ev.ui.font_family) {
         state.ui.font_family = LEGACY_FONT_PRESET_MAP[state.ui.font_preset] || "Instrument Sans";
+      }
+      if (!state.ui.crossfade_mode) {
+        state.ui.crossfade_mode = state.ui.crossfade_enabled === false ? "off" : "normal";
       }
       state.eq = Object.assign(state.eq, ev.eq || {});
       state.volume = ev.volume != null ? ev.volume : 0.85;
@@ -8778,7 +9665,10 @@ window.__RC_ON_EVENT__ = function(ev) {
     case "follow_error":
       state.followNotice = ev.error || "SoundCloud blocked direct follow requests.";
       state.followNoticeUid = ev.user_id || 0;
-      setStatus(state.followNotice, true);
+      setStatus(state.followNotice, true, {
+        label: "Open on SoundCloud",
+        onClick: () => openSoundCloudWeb(findUserPermalinkAnywhere(ev.user_id), "follow")
+      });
       if ((state.tab === "profile" || state.tab === "artist") && state.profileData && state.profileData.profile && state.profileData.profile.id === ev.user_id) {
         renderContent();
       }
@@ -8786,6 +9676,7 @@ window.__RC_ON_EVENT__ = function(ev) {
     case "follow_sync_done":
       state.followNotice = null;
       state.followNoticeUid = 0;
+      setStatus("", false);
       if ((state.tab === "profile" || state.tab === "artist") && state.viewedProfileId) {
         sendIpc({ type: "open_profile", id: state.viewedProfileId, is_self: !!(state.user && state.user.id === state.viewedProfileId) });
       }
@@ -8998,6 +9889,24 @@ window.__RC_ON_EVENT__ = function(ev) {
     case "like_updated":
       if (ev.liked) state.likedIds.add(ev.id);
       else state.likedIds.delete(ev.id);
+      setStatus("", false);
+      updateDock();
+      updateCardLikes();
+      syncChatEmbedProgress();
+      paintVirtualLists(true);
+      break;
+    case "like_error":
+      {
+        const tr = findTrackAnywhere(ev.id);
+        const url = (tr && tr.permalink_url) ? tr.permalink_url : "https://soundcloud.com";
+        setStatus(ev.error || "Failed to update like.", true, {
+          label: "Open Track in Web",
+          onClick: () => openSoundCloudWeb(url, "likes")
+        });
+      }
+      break;
+    case "like_sync_done":
+      setStatus("", false);
       updateDock();
       updateCardLikes();
       syncChatEmbedProgress();

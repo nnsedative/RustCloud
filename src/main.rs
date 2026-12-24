@@ -3,12 +3,19 @@
 mod audio;
 mod config;
 mod discord;
+mod presence;
+mod smart_crossfade;
 mod soundcloud;
 mod updater;
 
-use crate::audio::{list_output_devices, AudioCommand, AudioEngine};
+use crate::audio::{list_output_devices, AudioCommand, AudioEngine, CrossfadeMixStyle};
 use crate::config::{AppConfig, EqSettings, UiSettings};
 use crate::discord::{DiscordPresence, PresenceSnapshot};
+use crate::presence::{PresenceActivityInfo, PresenceDesired, PresenceService};
+use crate::smart_crossfade::{
+    analyze_pcm_window, build_features_from_metadata, evaluate_compatibility,
+    SmartCrossfadeCache, SmartCrossfadeOptions, SmartTransitionPlan,
+};
 use crate::soundcloud::{
     ConversationMessage, ConversationSummary, NotificationActivity, Playlist, ResolvedEntity,
     SoundCloudClient, Track, TrackComment, UserProfile,
@@ -57,6 +64,10 @@ use windows::Win32::UI::Shell::{
     DefSubclassProc, SHAppBarMessage, SetWindowSubclass, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT,
     ABE_TOP, ABM_GETAUTOHIDEBAR, APPBARDATA,
 };
+#[cfg(target_os = "windows")]
+use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+#[cfg(target_os = "windows")]
+use windows::Win32::System::Threading::GetCurrentProcess;
 #[cfg(target_os = "windows")]
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetClientRect, GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE,
@@ -585,6 +596,10 @@ enum IpcCmd {
     InstallUpdate,
     #[serde(rename = "open_release_url")]
     OpenReleaseUrl { url: String },
+    #[serde(rename = "refresh_presence")]
+    RefreshPresence,
+    #[serde(rename = "request_system_metrics")]
+    RequestSystemMetrics,
 }
 
 struct AppState {
@@ -592,6 +607,7 @@ struct AppState {
     sc: SoundCloudClient,
     audio: AudioEngine,
     discord: DiscordPresence,
+    presence: PresenceService,
     updater: UpdaterHandle,
     collections: std::collections::HashMap<String, Arc<Vec<Track>>>,
     queue: Arc<Vec<Track>>,
@@ -602,11 +618,101 @@ struct AppState {
     resolved_link_cache: HashMap<String, serde_json::Value>,
     search_seq: Arc<AtomicU64>,
     search_cache: HashMap<String, (Instant, Arc<Vec<Track>>, serde_json::Value)>,
+    smart_cache: SmartCrossfadeCache,
+    last_smart_plan: Option<(u64, u64, SmartTransitionPlan)>,
     user_id: Option<u64>,
     user_urn: Option<String>,
+    user_display_name: Option<String>,
+    user_avatar_url: Option<String>,
     shuffle: bool,
     repeat: String,
+    window_minimized: bool,
     update_launched: bool,
+}
+
+fn get_process_memory_mb() -> Option<f32> {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        let mut pmc = PROCESS_MEMORY_COUNTERS::default();
+        pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb).as_bool() {
+            return Some((pmc.WorkingSetSize as f32) / (1024.0 * 1024.0));
+        }
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(statm) = std::fs::read_to_string("/proc/self/statm") {
+            if let Some(rss_pages) = statm.split_whitespace().nth(1).and_then(|s| s.parse::<u64>().ok()) {
+                return Some(((rss_pages * 4096) as f32) / (1024.0 * 1024.0));
+            }
+        }
+        None
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
+    {
+        None
+    }
+}
+
+fn build_presence_desired(st: &AppState) -> PresenceDesired {
+    let ui = &st.config.ui;
+    let activity = st.current_track.as_ref().map(|t| PresenceActivityInfo {
+        title: t.title.clone(),
+        artist: t.artist_name().to_string(),
+    });
+    PresenceDesired {
+        enabled: ui.presence_enabled,
+        invisible: ui.presence_invisible,
+        share_activity: ui.presence_share_activity,
+        low_resource: ui.low_resource_mode,
+        window_minimized: st.window_minimized,
+        endpoint: ui.presence_endpoint.clone(),
+        install_id: st.config.install_id.clone(),
+        display_name: st.user_display_name.clone(),
+        avatar_url: st.user_avatar_url.clone(),
+        activity,
+    }
+}
+
+fn sync_presence_state(state: &Arc<Mutex<AppState>>) {
+    let (svc, desired) = {
+        let st = state.lock().unwrap();
+        (st.presence.clone(), build_presence_desired(&st))
+    };
+    svc.update_desired(desired);
+}
+
+fn enforce_resource_limits(st: &mut AppState) {
+    let low = st.config.ui.low_resource_mode;
+    st.smart_cache.set_capacity(if low { 32 } else { 128 });
+    let search_cap = if low { 8 } else { SEARCH_CACHE_MAX };
+    while st.search_cache.len() > search_cap {
+        if let Some(k) = st
+            .search_cache
+            .iter()
+            .min_by_key(|(_, (t, _, _))| *t)
+            .map(|(k, _)| k.clone())
+        {
+            st.search_cache.remove(&k);
+        } else {
+            break;
+        }
+    }
+    if low && st.resolved_link_cache.len() > 24 {
+        st.resolved_link_cache.clear();
+    }
+    if low {
+        if let Ok(mut guard) = art_cache().lock() {
+            while guard.0.len() > 12 {
+                if let Some(old) = guard.0.pop_front() {
+                    guard.1.remove(&old);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
 }
 
 fn sync_discord_presence(state: &Arc<Mutex<AppState>>, snap: Option<&crate::audio::AudioState>) {
@@ -627,6 +733,7 @@ fn sync_discord_presence(state: &Arc<Mutex<AppState>>, snap: Option<&crate::audi
         let p = PresenceSnapshot {
             enabled: ui.discord_rpc,
             hide_paused: ui.discord_hide_paused,
+            show_button: ui.discord_show_button,
             client_id: ui.discord_client_id.clone(),
             track_id: track.map(|t| t.id),
             title: track.map(|t| t.title.clone()).unwrap_or_default(),
@@ -839,6 +946,14 @@ fn sync_webview_bounds(window: &Window, webview: &WebView) {
 #[cfg(not(target_os = "windows"))]
 fn sync_webview_bounds(_window: &Window, _webview: &WebView) {}
 
+fn effective_backdrop_mode(ui: &UiSettings) -> &str {
+    if ui.low_resource_mode {
+        "solid"
+    } else {
+        ui.backdrop_mode.as_str()
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn apply_window_backdrop(window: &Window, ui: &UiSettings) {
     let _ = clear_acrylic(window);
@@ -849,7 +964,7 @@ fn apply_window_backdrop(window: &Window, ui: &UiSettings) {
     let (r, g, b) = parse_hex_rgb(&ui.bg_hex);
     let alpha = ((ui.glass_opacity.clamp(0.25, 1.0) * 210.0) as u8).max(30);
 
-    match ui.backdrop_mode.as_str() {
+    match effective_backdrop_mode(ui) {
         "acrylic" => {
             if apply_acrylic(window, Some((r, g, b, alpha))).is_err() {
                 let _ = apply_blur(window, Some((r, g, b, alpha)));
@@ -875,7 +990,7 @@ fn apply_window_backdrop(window: &Window, ui: &UiSettings) {
         ui.corner_radius.clamp(4.0, 24.0) as f64
     });
 
-    match ui.backdrop_mode.as_str() {
+    match effective_backdrop_mode(ui) {
         "acrylic" => {
             let _ = apply_vibrancy(
                 window,
@@ -1064,7 +1179,7 @@ fn backdrop_key(ui: &UiSettings) -> (String, String, u8, bool, i32) {
     // Coarse step (8) avoids DWM kernel re-compositing storms while dragging opacity slider
     let bucket = alpha / 8;
     (
-        ui.backdrop_mode.clone(),
+        effective_backdrop_mode(ui).to_string(),
         ui.bg_hex.clone(),
         bucket,
         ui.always_on_top,
@@ -1387,7 +1502,10 @@ fn run_bootstrap(state: Arc<Mutex<AppState>>, proxy: EventLoopProxy<UserEvent>) 
                         let mut st = state.lock().unwrap();
                         st.user_id = Some(uid);
                         st.user_urn = Some(urn);
+                        st.user_display_name = Some(profile.display_name());
+                        st.user_avatar_url = profile.avatar_url.clone();
                     }
+                    sync_presence_state(&state);
                     push_event(&proxy, json!({ "type": "profile", "user": UserUi::from(&profile) }));
 
                     if let Ok(fids) = sc.get_user_followings_ids(uid) {
@@ -1484,6 +1602,133 @@ fn start_track_playback(
     start_track_playback_with_mode(state, proxy, track, false);
 }
 
+fn peek_upcoming_track(st: &AppState) -> Option<Track> {
+    if st.queue.is_empty() || st.repeat == "one" {
+        return None;
+    }
+    let cur = st.queue_index?;
+    if cur + 1 < st.queue.len() {
+        Some(st.queue[cur + 1].clone())
+    } else if st.repeat == "all" && !st.queue.is_empty() {
+        Some(st.queue[0].clone())
+    } else {
+        None
+    }
+}
+
+fn spawn_smart_crossfade_analysis(state: Arc<Mutex<AppState>>, proxy: EventLoopProxy<UserEvent>) {
+    let (sc, cur_opt, next_opt, ui, audio_engine) = {
+        let st = state.lock().unwrap();
+        (
+            st.sc.clone(),
+            st.current_track.clone(),
+            peek_upcoming_track(&st),
+            st.config.ui.clone(),
+            st.audio.clone(),
+        )
+    };
+    if ui.crossfade_mode != "smart" {
+        return;
+    }
+    let (Some(cur), Some(next)) = (cur_opt, next_opt) else {
+        push_event(
+            &proxy,
+            json!({
+                "type": "smart_crossfade_status",
+                "status": "waiting",
+                "summary": "Add another track to analyze upcoming transition"
+            }),
+        );
+        return;
+    };
+
+    push_event(
+        &proxy,
+        json!({
+            "type": "smart_crossfade_status",
+            "status": "analyzing",
+            "current_id": cur.id,
+            "next_id": next.id,
+            "next_title": next.title,
+            "summary": format!("Analyzing transition -> {}...", next.title)
+        }),
+    );
+
+    thread::spawn(move || {
+        let opts = SmartCrossfadeOptions {
+            check_bpm: ui.smart_crossfade_bpm,
+            check_key: ui.smart_crossfade_key,
+            vocal_aware_eq: ui.smart_crossfade_vocal_eq,
+            low_resource_mode: ui.low_resource_mode,
+        };
+        let base_fade = ui.crossfade_secs.clamp(1.0, 12.0);
+
+        let cur_cached = { state.lock().unwrap().smart_cache.get(cur.id).cloned() };
+        let cur_feat = if let Some(mut c) = cur_cached {
+            if !ui.low_resource_mode && c.outro_vocal_ratio.is_none() {
+                if let Some((sr, tail_pcm)) = audio_engine.extract_pcm_window(cur.id, true, 12.0) {
+                    let est = analyze_pcm_window(&tail_pcm, sr);
+                    c = build_features_from_metadata(&cur, None, Some((est, true)));
+                    state.lock().unwrap().smart_cache.insert(c.clone());
+                }
+            }
+            c
+        } else {
+            let wf = if !ui.low_resource_mode {
+                cur.waveform_url
+                    .as_deref()
+                    .and_then(|u| sc.fetch_waveform_peaks(u).ok())
+            } else {
+                None
+            };
+            let pcm_est = if !ui.low_resource_mode {
+                audio_engine
+                    .extract_pcm_window(cur.id, false, 12.0)
+                    .map(|(sr, pcm)| (analyze_pcm_window(&pcm, sr), false))
+            } else {
+                None
+            };
+            let feat = build_features_from_metadata(&cur, wf.as_deref(), pcm_est);
+            state.lock().unwrap().smart_cache.insert(feat.clone());
+            feat
+        };
+
+        let next_cached = { state.lock().unwrap().smart_cache.get(next.id).cloned() };
+        let next_feat = if let Some(n) = next_cached {
+            n
+        } else {
+            // In Low Resource Mode we avoid network/DSP on upcoming tracks unless already cached
+            let wf = if !ui.low_resource_mode {
+                next.waveform_url
+                    .as_deref()
+                    .and_then(|u| sc.fetch_waveform_peaks(u).ok())
+            } else {
+                None
+            };
+            let feat = build_features_from_metadata(&next, wf.as_deref(), None);
+            state.lock().unwrap().smart_cache.insert(feat.clone());
+            feat
+        };
+
+        let plan = evaluate_compatibility(&cur_feat, &next_feat, base_fade, opts);
+        {
+            let mut st = state.lock().unwrap();
+            st.last_smart_plan = Some((cur.id, next.id, plan.clone()));
+        }
+        push_event(
+            &proxy,
+            json!({
+                "type": "smart_crossfade_status",
+                "status": "ready",
+                "current_id": cur.id,
+                "next_id": next.id,
+                "next_title": next.title,
+                "plan": plan
+            }),
+        );
+    });
+}
+
 fn start_track_playback_with_mode(
     state: Arc<Mutex<AppState>>,
     proxy: EventLoopProxy<UserEvent>,
@@ -1492,31 +1737,47 @@ fn start_track_playback_with_mode(
 ) {
     let tid = track.id;
     let expected_duration_secs = (track.duration as f32) / 1000.0;
-    let (mut sc, fade_secs) = {
+    let (mut sc, fade_secs, mix_style) = {
         let mut st = state.lock().unwrap();
         let was_playing = st.audio.snapshot().is_playing;
         let same_track = st.current_track.as_ref().map(|t| t.id) == Some(tid);
-        let xf_secs = if st.config.ui.crossfade_enabled && !same_track {
+        let prev_id = st.current_track.as_ref().map(|t| t.id);
+        let mode = st.config.ui.crossfade_mode.as_str();
+        let (xf_secs, style) = if mode != "off" && st.config.ui.crossfade_enabled && !same_track {
             let base = st.config.ui.crossfade_secs.clamp(0.5, 12.0);
             if is_auto_crossfade {
-                base
+                if mode == "smart" {
+                    if let Some((from_id, to_id, ref plan)) = st.last_smart_plan {
+                        if Some(from_id) == prev_id && to_id == tid {
+                            (plan.recommended_fade_secs, plan.mix_style)
+                        } else {
+                            (base, CrossfadeMixStyle::Standard)
+                        }
+                    } else {
+                        (base, CrossfadeMixStyle::Standard)
+                    }
+                } else {
+                    (base, CrossfadeMixStyle::Standard)
+                }
             } else if st.config.ui.crossfade_on_skip && was_playing {
-                base.min(0.85)
+                (base.min(0.85), CrossfadeMixStyle::Standard)
             } else {
-                0.0
+                (0.0, CrossfadeMixStyle::Standard)
             }
         } else {
-            0.0
+            (0.0, CrossfadeMixStyle::Standard)
         };
         st.current_track = Some(track.clone());
         if xf_secs <= 0.02 {
             // Stop prior track immediately when crossfade is disabled or inapplicable
             st.audio.send(AudioCommand::Stop);
         }
-        (st.sc.clone(), xf_secs)
+        (st.sc.clone(), xf_secs, style)
     };
     push_event(&proxy, json!({ "type": "track_started", "track": TrackUi::from(&track) }));
     sync_discord_presence(&state, None);
+    sync_presence_state(&state);
+    spawn_smart_crossfade_analysis(Arc::clone(&state), proxy.clone());
     if !is_auto_crossfade {
         push_event(&proxy, json!({ "type": "status", "text": "Buffering stream...", "is_err": false }));
     }
@@ -1530,6 +1791,7 @@ fn start_track_playback_with_mode(
                     resolved,
                     expected_duration_secs,
                     fade_secs,
+                    mix_style,
                 });
                 push_event(&proxy, json!({ "type": "status", "text": "", "is_err": false }));
             }
@@ -1802,18 +2064,20 @@ fn build_sc_popup(
 }
 
 fn prepare_app_exit(state: &Arc<Mutex<AppState>>, relaunch_after: bool) -> Result<(), String> {
-    let maybe_installer = {
+    let (maybe_installer, presence_svc) = {
         let st = state.lock().unwrap();
         st.config.save();
         st.discord.shutdown();
-        if st.update_launched {
+        let inst = if st.update_launched {
             None
         } else if relaunch_after || st.config.ui.auto_update_mode == "auto" {
             st.updater.ready_installer_path()
         } else {
             None
-        }
+        };
+        (inst, st.presence.clone())
     };
+    presence_svc.shutdown_and_leave();
     if let Some(path) = maybe_installer {
         crate::updater::apply_downloaded_update(&path, relaunch_after)?;
         state.lock().unwrap().update_launched = true;
@@ -1849,11 +2113,30 @@ fn main() {
         }
     });
 
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let _app_menu = init_app_menu();
+    let proxy = event_loop.create_proxy();
+
+    let presence_init = PresenceDesired {
+        enabled: initial_ui.presence_enabled,
+        invisible: initial_ui.presence_invisible,
+        share_activity: initial_ui.presence_share_activity,
+        low_resource: initial_ui.low_resource_mode,
+        window_minimized: false,
+        endpoint: initial_ui.presence_endpoint.clone(),
+        install_id: config.install_id.clone(),
+        display_name: None,
+        avatar_url: None,
+        activity: None,
+    };
+    let presence = PresenceService::start(proxy.clone(), presence_init);
+
     let state = Arc::new(Mutex::new(AppState {
         config,
         sc,
         audio,
         discord: DiscordPresence::start(),
+        presence,
         updater,
         collections: std::collections::HashMap::new(),
         queue: Arc::new(Vec::new()),
@@ -1864,16 +2147,17 @@ fn main() {
         resolved_link_cache: HashMap::new(),
         search_seq: Arc::new(AtomicU64::new(0)),
         search_cache: HashMap::new(),
+        smart_cache: SmartCrossfadeCache::new(if initial_ui.low_resource_mode { 32 } else { 128 }),
+        last_smart_plan: None,
         user_id: None,
         user_urn: None,
+        user_display_name: None,
+        user_avatar_url: None,
         shuffle: false,
         repeat: "off".into(),
+        window_minimized: false,
         update_launched: false,
     }));
-
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let _app_menu = init_app_menu();
-    let proxy = event_loop.create_proxy();
 
     let app_icon = Icon::from_rgba(include_bytes!("../assets/icon_64.rgba").to_vec(), 64, 64).ok();
     let window = build_main_window(&event_loop, app_icon.clone());
@@ -2046,6 +2330,45 @@ fn main() {
                             }
                             push_event(&proxy, json!({ "type": "refresh_active_chat" }));
                         }
+                        Some("likes") => {
+                            let (mut sc, uid) = {
+                                let st = state.lock().unwrap();
+                                (st.sc.clone(), st.user_id)
+                            };
+                            if let Some(uid) = uid {
+                                let st_arc = Arc::clone(&state);
+                                let p = proxy.clone();
+                                thread::spawn(move || {
+                                    let _ = sc.get_likes_paginated(uid, |page, is_first| {
+                                        push_event(
+                                            &p,
+                                            json!({
+                                                "type": if is_first { "likes" } else { "likes_append" },
+                                                "tracks": to_ui_tracks(&page)
+                                            }),
+                                        );
+                                        let mut st = st_arc.lock().unwrap();
+                                        if is_first {
+                                            st.liked_ids.clear();
+                                            for t in &page {
+                                                st.liked_ids.insert(t.id);
+                                            }
+                                            st.collections.insert("likes".into(), Arc::new(page));
+                                        } else {
+                                            for t in &page {
+                                                st.liked_ids.insert(t.id);
+                                            }
+                                            let entry = st
+                                                .collections
+                                                .entry("likes".into())
+                                                .or_insert_with(|| Arc::new(Vec::new()));
+                                            Arc::make_mut(entry).extend(page);
+                                        }
+                                    });
+                                    push_event(&p, json!({ "type": "like_sync_done" }));
+                                });
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -2055,10 +2378,24 @@ fn main() {
                     let _ = webview.evaluate_script(&js);
                 }
                 UserEvent::AudioTick => {
-                    let (snap, cur_id) = {
-                        let st = state.lock().unwrap();
-                        (st.audio.snapshot(), st.current_track.as_ref().map(|t| t.id))
+                    let is_min_now = window.is_minimized();
+                    let (snap, cur_id, low_res, min_changed) = {
+                        let mut st = state.lock().unwrap();
+                        let changed = st.window_minimized != is_min_now;
+                        if changed {
+                            st.window_minimized = is_min_now;
+                        }
+                        (
+                            st.audio.snapshot(),
+                            st.current_track.as_ref().map(|t| t.id),
+                            st.config.ui.low_resource_mode,
+                            changed,
+                        )
                     };
+                    if min_changed {
+                        sync_presence_state(&state);
+                        push_event(&proxy, json!({ "type": "window_minimized", "value": is_min_now }));
+                    }
                     if let Some(fid) = snap.finished_track_id {
                         if cur_id == Some(fid) {
                             state.lock().unwrap().audio.clear_finished();
@@ -2077,25 +2414,28 @@ fn main() {
                         last_active_device = snap.active_device.clone();
                         push_audio_devices(&state, &proxy);
                     }
+                    let quant = if low_res { 2.0 } else { 10.0 };
                     let tick_key = (
                         snap.is_playing,
                         snap.is_loading,
-                        (snap.position_secs * 10.0) as u32,
+                        (snap.position_secs * quant) as u32,
                         (snap.duration_secs * 10.0) as u32,
                     );
                     if Some(tick_key) != last_tick_key {
                         last_tick_key = Some(tick_key);
                         sync_discord_presence(&state, Some(&snap));
-                        let payload = json!({
-                            "type": "audio_tick",
-                            "audio": {
-                                "is_playing": snap.is_playing,
-                                "is_loading": snap.is_loading,
-                                "position_secs": snap.position_secs,
-                                "duration_secs": snap.duration_secs
-                            }
-                        });
-                        let _ = webview.evaluate_script(&format!("window.__RC_ON_EVENT__({});", payload));
+                        if !is_min_now {
+                            let payload = json!({
+                                "type": "audio_tick",
+                                "audio": {
+                                    "is_playing": snap.is_playing,
+                                    "is_loading": snap.is_loading,
+                                    "position_secs": snap.position_secs,
+                                    "duration_secs": snap.duration_secs
+                                }
+                            });
+                            let _ = webview.evaluate_script(&format!("window.__RC_ON_EVENT__({});", payload));
+                        }
                     }
                 }
                 UserEvent::CheckLoginCookie => {
@@ -2128,12 +2468,17 @@ fn main() {
                     };
                     match cmd {
                         IpcCmd::Ready => {
-                            let (cfg_payload, upd_payload, upd_handle, repo, mode) = {
+                            let (cfg_payload, upd_payload, pres_snap, upd_handle, repo, mode) = {
                                 let st = state.lock().unwrap();
                                 let snap = st.updater.snapshot();
                                 let mut upd_val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
                                 if let Some(obj) = upd_val.as_object_mut() {
                                     obj.insert("type".into(), json!("update_state"));
+                                }
+                                let p_snap = st.presence.snapshot();
+                                let mut p_val = serde_json::to_value(&p_snap).unwrap_or_else(|_| json!({}));
+                                if let Some(obj) = p_val.as_object_mut() {
+                                    obj.insert("type".into(), json!("presence_state"));
                                 }
                                 (
                                     json!({
@@ -2142,9 +2487,11 @@ fn main() {
                                         "eq": st.config.eq,
                                         "volume": st.config.volume,
                                         "app_version": crate::updater::CURRENT_VERSION,
-                                        "installed_fonts": enumerate_installed_fonts()
+                                        "installed_fonts": enumerate_installed_fonts(),
+                                        "app_rss_mb": get_process_memory_mb()
                                     }),
                                     upd_val,
+                                    p_val,
                                     st.updater.clone(),
                                     st.config.ui.update_repo.clone(),
                                     st.config.ui.auto_update_mode.clone(),
@@ -2152,6 +2499,7 @@ fn main() {
                             };
                             push_event(&proxy, cfg_payload);
                             push_event(&proxy, upd_payload);
+                            push_event(&proxy, pres_snap);
                             push_audio_devices(&state, &proxy);
                             run_bootstrap(Arc::clone(&state), proxy.clone());
                             if !startup_update_checked {
@@ -2361,6 +2709,7 @@ fn main() {
                                         push_event(&p, json!({ "type": "like_updated", "id": id, "liked": target_like }));
                                     }
                                     Err(err) => {
+                                        push_event(&p, json!({ "type": "like_error", "id": id, "error": err }));
                                         push_event(&p, json!({ "type": "status", "text": err, "is_err": true }));
                                     }
                                 });
@@ -2442,9 +2791,11 @@ fn main() {
                         }
                         IpcCmd::SetShuffle { value } => {
                             state.lock().unwrap().shuffle = value;
+                            spawn_smart_crossfade_analysis(Arc::clone(&state), proxy.clone());
                         }
                         IpcCmd::SetRepeat { value } => {
                             state.lock().unwrap().repeat = value;
+                            spawn_smart_crossfade_analysis(Arc::clone(&state), proxy.clone());
                         }
                         IpcCmd::UpdateEq { eq } => {
                             let mut st = state.lock().unwrap();
@@ -2452,9 +2803,10 @@ fn main() {
                             st.audio.send(AudioCommand::UpdateEq(eq));
                             let _ = save_tx.send(st.config.clone());
                         }
-                        IpcCmd::UpdateUiSettings { ui } => {
+                        IpcCmd::UpdateUiSettings { mut ui } => {
+                            ui.normalize();
                             apply_window_backdrop_if_needed(&window, &ui, &mut last_backdrop);
-                            let upd_snap = {
+                            let (upd_snap, need_smart_refresh) = {
                                 let mut st = state.lock().unwrap();
                                 st.audio.send(AudioCommand::ConfigureCrossfade {
                                     enabled: ui.crossfade_enabled,
@@ -2462,10 +2814,16 @@ fn main() {
                                     curve: ui.crossfade_curve.clone(),
                                 });
                                 st.updater.sync_repo(&ui.update_repo);
+                                let smart_changed = st.config.ui.crossfade_mode != ui.crossfade_mode
+                                    || st.config.ui.smart_crossfade_bpm != ui.smart_crossfade_bpm
+                                    || st.config.ui.smart_crossfade_key != ui.smart_crossfade_key
+                                    || st.config.ui.smart_crossfade_vocal_eq != ui.smart_crossfade_vocal_eq
+                                    || st.config.ui.low_resource_mode != ui.low_resource_mode;
                                 let snap = st.updater.snapshot();
                                 st.config.ui = ui;
+                                enforce_resource_limits(&mut st);
                                 let _ = save_tx.send(st.config.clone());
-                                snap
+                                (snap, smart_changed)
                             };
                             if let Ok(mut v) = serde_json::to_value(&upd_snap) {
                                 if let Some(obj) = v.as_object_mut() {
@@ -2474,6 +2832,10 @@ fn main() {
                                 push_event(&proxy, v);
                             }
                             sync_discord_presence(&state, None);
+                            sync_presence_state(&state);
+                            if need_smart_refresh {
+                                spawn_smart_crossfade_analysis(Arc::clone(&state), proxy.clone());
+                            }
                         }
                         IpcCmd::ListAudioDevices => {
                             push_audio_devices(&state, &proxy);
@@ -2549,12 +2911,15 @@ fn main() {
                                 st.sc.oauth_token = None;
                                 st.user_id = None;
                                 st.user_urn = None;
+                                st.user_display_name = None;
+                                st.user_avatar_url = None;
                                 st.liked_ids.clear();
                                 st.following_ids.clear();
                                 st.search_cache.clear();
                                 st.search_seq.fetch_add(1, Ordering::Relaxed);
                                 st.config.save();
                             }
+                            sync_presence_state(&state);
                             push_event(&proxy, json!({ "type": "profile", "user": serde_json::Value::Null }));
                             push_event(&proxy, json!({ "type": "following_ids", "ids": [] }));
                             push_event(&proxy, json!({ "type": "likes", "tracks": [] }));
@@ -2846,6 +3211,19 @@ fn main() {
                             if let Err(err) = crate::updater::open_https_url(&url) {
                                 push_event(&proxy, json!({ "type": "status", "text": err, "is_err": true }));
                             }
+                        }
+                        IpcCmd::RefreshPresence => {
+                            let svc = state.lock().unwrap().presence.clone();
+                            svc.refresh_now();
+                        }
+                        IpcCmd::RequestSystemMetrics => {
+                            push_event(
+                                &proxy,
+                                json!({
+                                    "type": "system_metrics",
+                                    "app_rss_mb": get_process_memory_mb()
+                                }),
+                            );
                         }
                     }
                 }

@@ -139,11 +139,43 @@ fn default_crossfade_curve() -> String {
     "equal_power".into()
 }
 
+fn default_crossfade_mode() -> String {
+    "normal".into()
+}
+
+fn default_presence_endpoint() -> String {
+    option_env!("RUSTCLOUD_PRESENCE_URL")
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+pub fn generate_install_id() -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    hasher.update(now.to_le_bytes());
+    hasher.update(std::process::id().to_le_bytes());
+    let local_addr: usize = &hasher as *const _ as usize;
+    hasher.update(local_addr.to_le_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(32);
+    for b in &digest[..16] {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
 fn default_progress_style() -> String {
     "pill".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UiSettings {
     pub theme_id: String,
     pub accent_hex: String,
@@ -189,6 +221,8 @@ pub struct UiSettings {
     pub discord_rpc: bool,
     #[serde(default)]
     pub discord_hide_paused: bool,
+    #[serde(default = "default_true")]
+    pub discord_show_button: bool,
     #[serde(default = "default_discord_client_id")]
     pub discord_client_id: String,
     #[serde(default = "default_update_repo")]
@@ -197,12 +231,56 @@ pub struct UiSettings {
     pub auto_update_mode: String, // "auto" | "notify" | "off"
     #[serde(default = "default_true")]
     pub crossfade_enabled: bool,
+    #[serde(default = "default_crossfade_mode")]
+    pub crossfade_mode: String, // "off" | "normal" | "smart"
     #[serde(default = "default_crossfade_secs")]
     pub crossfade_secs: f32, // 1.0 ..= 12.0
     #[serde(default = "default_true")]
     pub crossfade_on_skip: bool,
     #[serde(default = "default_crossfade_curve")]
     pub crossfade_curve: String, // "equal_power" | "linear"
+    #[serde(default = "default_true")]
+    pub smart_crossfade_bpm: bool,
+    #[serde(default = "default_true")]
+    pub smart_crossfade_key: bool,
+    #[serde(default = "default_true")]
+    pub smart_crossfade_vocal_eq: bool,
+    #[serde(default)]
+    pub winter_theme: bool,
+    #[serde(default)]
+    pub low_resource_mode: bool,
+    #[serde(default = "default_true")]
+    pub presence_enabled: bool,
+    #[serde(default)]
+    pub presence_invisible: bool,
+    #[serde(default = "default_true")]
+    pub presence_share_activity: bool,
+    #[serde(default = "default_presence_endpoint")]
+    pub presence_endpoint: String,
+}
+
+impl UiSettings {
+    pub fn normalize(&mut self) {
+        let mode = self.crossfade_mode.trim().to_ascii_lowercase();
+        self.crossfade_mode = match mode.as_str() {
+            "off" | "normal" | "smart" => mode,
+            _ => {
+                if self.crossfade_enabled {
+                    "normal".into()
+                } else {
+                    "off".into()
+                }
+            }
+        };
+        if !self.crossfade_enabled && self.crossfade_mode == "normal" {
+            self.crossfade_mode = "off".into();
+        }
+        self.crossfade_enabled = self.crossfade_mode != "off";
+        self.crossfade_secs = self.crossfade_secs.clamp(1.0, 12.0);
+        if self.crossfade_curve != "linear" {
+            self.crossfade_curve = "equal_power".into();
+        }
+    }
 }
 
 impl Default for UiSettings {
@@ -237,13 +315,24 @@ impl Default for UiSettings {
             show_chat_badge: true,
             discord_rpc: true,
             discord_hide_paused: false,
+            discord_show_button: true,
             discord_client_id: default_discord_client_id(),
             update_repo: default_update_repo(),
             auto_update_mode: default_auto_update_mode(),
             crossfade_enabled: true,
+            crossfade_mode: default_crossfade_mode(),
             crossfade_secs: default_crossfade_secs(),
             crossfade_on_skip: true,
             crossfade_curve: default_crossfade_curve(),
+            smart_crossfade_bpm: true,
+            smart_crossfade_key: true,
+            smart_crossfade_vocal_eq: true,
+            winter_theme: false,
+            low_resource_mode: false,
+            presence_enabled: true,
+            presence_invisible: false,
+            presence_share_activity: true,
+            presence_endpoint: default_presence_endpoint(),
         }
     }
 }
@@ -257,6 +346,8 @@ pub struct AppConfig {
     pub output_device: Option<String>,
     #[serde(default)]
     pub last_seen_activity_at: Option<String>,
+    #[serde(default = "generate_install_id")]
+    pub install_id: String,
     pub eq: EqSettings,
     #[serde(default)]
     pub ui: UiSettings,
@@ -270,6 +361,7 @@ impl Default for AppConfig {
             volume: 0.85,
             output_device: None,
             last_seen_activity_at: None,
+            install_id: generate_install_id(),
             eq: EqSettings::default(),
             ui: UiSettings::default(),
         }
@@ -294,7 +386,11 @@ impl AppConfig {
         // First try v2 config, else migrate token/eq from v1 config.json
         if let Some(path) = Self::config_path() {
             if let Ok(raw) = fs::read_to_string(&path) {
-                if let Ok(parsed) = serde_json::from_str::<Self>(&raw) {
+                if let Ok(mut parsed) = serde_json::from_str::<Self>(&raw) {
+                    if parsed.install_id.trim().is_empty() {
+                        parsed.install_id = generate_install_id();
+                    }
+                    parsed.ui.normalize();
                     return parsed;
                 }
             }
@@ -313,6 +409,7 @@ impl AppConfig {
                         if let Some(vol) = val.get("volume").and_then(|v| v.as_f64()) {
                             cfg.volume = vol as f32;
                         }
+                        cfg.ui.normalize();
                         return cfg;
                     }
                 }
@@ -373,11 +470,26 @@ mod tests {
         assert!(parsed.show_quality_badges);
         assert!(parsed.discord_rpc);
         assert!(!parsed.discord_hide_paused);
+        assert!(parsed.discord_show_button);
         assert_eq!(parsed.discord_client_id, "802958833214423081");
         assert_eq!(parsed.auto_update_mode, "auto");
         assert!(parsed.crossfade_enabled);
+        assert_eq!(parsed.crossfade_mode, "normal");
         assert_eq!(parsed.crossfade_secs, 4.0);
         assert!(parsed.crossfade_on_skip);
         assert_eq!(parsed.crossfade_curve, "equal_power");
+        assert!(!parsed.winter_theme);
+        assert!(!parsed.low_resource_mode);
+        assert!(parsed.presence_enabled);
+        assert!(!parsed.presence_invisible);
+        assert!(parsed.presence_share_activity);
+
+        let mut disabled_legacy: UiSettings =
+            serde_json::from_str(r#"{"crossfade_enabled":false}"#).unwrap();
+        disabled_legacy.normalize();
+        assert_eq!(disabled_legacy.crossfade_mode, "off");
+        assert!(!disabled_legacy.crossfade_enabled);
+
+        assert_eq!(generate_install_id().len(), 32);
     }
 }

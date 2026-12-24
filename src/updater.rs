@@ -228,9 +228,14 @@ impl UpdaterHandle {
                     this.emit(&proxy);
                 }
                 Ok(Some(rel)) => {
-                    let latest = normalize_version_tag(&rel.tag_name).to_string();
+                    let best_asset = pick_best_asset_for_platform(&rel.assets);
+                    let latest = resolve_release_version(
+                        &rel.tag_name,
+                        best_asset.map(|a| a.name.as_str()),
+                    );
                     let newer = is_newer_version(&latest, CURRENT_VERSION);
                     if !newer {
+                        cleanup_old_updates();
                         let mut st = this.snapshot.lock().unwrap();
                         st.status = "up_to_date".into();
                         st.latest_version = Some(latest);
@@ -364,7 +369,11 @@ impl UpdaterHandle {
             };
             match fetch_latest_release(&client, &repo) {
                 Ok(Some(rel)) => {
-                    let latest = normalize_version_tag(&rel.tag_name).to_string();
+                    let best_asset = pick_best_asset_for_platform(&rel.assets);
+                    let latest = resolve_release_version(
+                        &rel.tag_name,
+                        best_asset.map(|a| a.name.as_str()),
+                    );
                     if is_newer_version(&latest, CURRENT_VERSION) {
                         if let Some((asset, expected_sha)) = select_platform_asset(&client, &rel.assets) {
                             let target = PendingDownloadTarget {
@@ -379,6 +388,7 @@ impl UpdaterHandle {
                             return;
                         }
                     }
+                    cleanup_old_updates();
                     let mut st = this.snapshot.lock().unwrap();
                     st.status = "up_to_date".into();
                     drop(st);
@@ -693,6 +703,27 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     }
 }
 
+pub fn extract_version_from_asset_name(name: &str) -> Option<String> {
+    let stem = name.trim();
+    for part in stem.split(['-', '_']) {
+        let trimmed = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+        let segs: Vec<&str> = trimmed.split('.').collect();
+        if segs.len() == 3 && segs.iter().all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+pub fn resolve_release_version(tag_name: &str, asset_name: Option<&str>) -> String {
+    if let Some(name) = asset_name {
+        if let Some(ver) = extract_version_from_asset_name(name) {
+            return ver;
+        }
+    }
+    normalize_version_tag(tag_name).to_string()
+}
+
 fn build_github_client() -> Result<Client, String> {
     Client::builder()
         .timeout(Duration::from_secs(120))
@@ -973,7 +1004,21 @@ fn cleanup_old_updates() {
         let path = entry.path();
         if path.is_dir() {
             if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-                if !is_newer_version(name, CURRENT_VERSION) {
+                let mut contains_stale_asset = false;
+                if let Ok(files) = fs::read_dir(&path) {
+                    for f in files.flatten() {
+                        let os_name = f.file_name();
+                        if let Some(fname) = os_name.to_str() {
+                            if let Some(asset_ver) = extract_version_from_asset_name(fname) {
+                                if !is_newer_version(&asset_ver, CURRENT_VERSION) {
+                                    contains_stale_asset = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !is_newer_version(name, CURRENT_VERSION) || contains_stale_asset {
                     let _ = fs::remove_dir_all(&path);
                 }
             }
@@ -1341,5 +1386,33 @@ mod tests {
         assert!(script.contains("$relaunch = '1'"));
         let b64 = encode_powershell_encoded_command("hi");
         assert_eq!(b64, "aABpAA==");
+    }
+
+    #[test]
+    fn extracts_asset_version_and_prevents_mismatched_tag_loop() {
+        assert_eq!(
+            extract_version_from_asset_name("RustCloud-0.1.6-Setup.exe").as_deref(),
+            Some("0.1.6")
+        );
+        assert_eq!(
+            extract_version_from_asset_name("RustCloud-0.1.7-macOS-universal.dmg").as_deref(),
+            Some("0.1.7")
+        );
+        assert_eq!(
+            extract_version_from_asset_name("RustCloud-0.1.7-macOS-universal.app.zip").as_deref(),
+            Some("0.1.7")
+        );
+        assert_eq!(extract_version_from_asset_name("checksums.txt"), None);
+
+        // If GitHub release tag is v1.6.0 but installer inside is 0.1.6, 0.1.6 must NOT update-loop.
+        let resolved = resolve_release_version("v1.6.0", Some("RustCloud-0.1.6-Setup.exe"));
+        assert_eq!(resolved, "0.1.6");
+        assert!(!is_newer_version(&resolved, "0.1.6"));
+        assert!(!is_newer_version(&resolved, "0.1.7"));
+
+        // If release tag has 4 segments like v0.1.3.2 but asset is 0.1.5, resolver uses 0.1.5 cleanly.
+        let resolved_four = resolve_release_version("v0.1.3.2", Some("RustCloud-0.1.5-Setup.exe"));
+        assert_eq!(resolved_four, "0.1.5");
+        assert!(is_newer_version(&resolved_four, "0.1.4"));
     }
 }

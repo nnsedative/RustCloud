@@ -1,6 +1,6 @@
 ﻿#define MyAppName "RustCloud"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.6"
+  #define MyAppVersion "0.1.7"
 #endif
 #define MyAppPublisher "RustCloud"
 #define MyAppExeName "rustcloud.exe"

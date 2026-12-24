@@ -6,6 +6,7 @@ use cpal::{SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use parking_lot::Mutex;
 use reqwest::blocking::Client;
+use serde::Serialize;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -49,6 +50,14 @@ impl CrossfadeCurve {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrossfadeMixStyle {
+    Standard,
+    EqBassSwap,
+    VocalAwareEq,
+}
+
 #[derive(Debug, Clone)]
 pub enum AudioCommand {
     LoadAndPlay {
@@ -56,6 +65,7 @@ pub enum AudioCommand {
         resolved: ResolvedAudio,
         expected_duration_secs: f32,
         fade_secs: f32,
+        mix_style: CrossfadeMixStyle,
     },
     Pause,
     Resume,
@@ -136,12 +146,47 @@ pub fn perceptual_volume_gain(slider: f32) -> f32 {
     }
 }
 
+struct DeckTransitionFilters {
+    hp_l: DirectForm2Transposed<f32>,
+    hp_r: DirectForm2Transposed<f32>,
+    mid_dip_l: DirectForm2Transposed<f32>,
+    mid_dip_r: DirectForm2Transposed<f32>,
+}
+
+impl DeckTransitionFilters {
+    fn new(sample_rate: u32) -> Option<Self> {
+        let fs = (sample_rate.max(8000) as f32).hz();
+        let hp_c = Coefficients::<f32>::from_params(
+            Type::HighPass,
+            fs,
+            210.0_f32.min(sample_rate as f32 * 0.35).hz(),
+            Q_BUTTERWORTH_F32,
+        )
+        .ok()?;
+        let mid_c = Coefficients::<f32>::from_params(
+            Type::PeakingEQ(-4.5),
+            fs,
+            1150.0_f32.min(sample_rate as f32 * 0.38).hz(),
+            1.1,
+        )
+        .ok()?;
+        Some(Self {
+            hp_l: DirectForm2Transposed::<f32>::new(hp_c),
+            hp_r: DirectForm2Transposed::<f32>::new(hp_c),
+            mid_dip_l: DirectForm2Transposed::<f32>::new(mid_c),
+            mid_dip_r: DirectForm2Transposed::<f32>::new(mid_c),
+        })
+    }
+}
+
 struct FadeOutDeck {
     samples: Vec<i16>,
     cursor: usize,
     fade_pos_frames: usize,
     fade_total_frames: usize,
     curve: CrossfadeCurve,
+    mix_style: CrossfadeMixStyle,
+    eq_filters: Option<DeckTransitionFilters>,
 }
 
 struct SharedBuffer {
@@ -169,6 +214,8 @@ struct SharedBuffer {
     outgoing: Option<FadeOutDeck>,
     fade_in_pos_frames: usize,
     fade_in_total_frames: usize,
+    fade_in_style: CrossfadeMixStyle,
+    fade_in_filters: Option<DeckTransitionFilters>,
 }
 
 impl SharedBuffer {
@@ -197,6 +244,8 @@ impl SharedBuffer {
             outgoing: None,
             fade_in_pos_frames: 0,
             fade_in_total_frames: 0,
+            fade_in_style: CrossfadeMixStyle::Standard,
+            fade_in_filters: None,
         };
         s.rebuild_eq(eq);
         s
@@ -210,6 +259,7 @@ impl SharedBuffer {
         samples: Vec<i16>,
         fully_decoded: bool,
         fade_secs: f32,
+        mix_style: CrossfadeMixStyle,
     ) {
         let sr = self.sample_rate.max(8000) as f32;
         if fade_secs > 0.02
@@ -222,19 +272,34 @@ impl SharedBuffer {
             let requested_frames = ((fade_secs * sr).round() as usize).max(1);
             let fade_total = requested_frames.min(avail_frames).max(1);
             let old_samples = std::mem::take(&mut self.samples);
+            let need_filters = mix_style != CrossfadeMixStyle::Standard;
             self.outgoing = Some(FadeOutDeck {
                 samples: old_samples,
                 cursor: self.cursor,
                 fade_pos_frames: 0,
                 fade_total_frames: fade_total,
                 curve: self.crossfade_curve,
+                mix_style,
+                eq_filters: if need_filters {
+                    DeckTransitionFilters::new(self.sample_rate)
+                } else {
+                    None
+                },
             });
             self.fade_in_pos_frames = 0;
             self.fade_in_total_frames = fade_total;
+            self.fade_in_style = mix_style;
+            self.fade_in_filters = if need_filters {
+                DeckTransitionFilters::new(self.sample_rate)
+            } else {
+                None
+            };
         } else {
             self.outgoing = None;
             self.fade_in_pos_frames = 0;
             self.fade_in_total_frames = 0;
+            self.fade_in_style = CrossfadeMixStyle::Standard;
+            self.fade_in_filters = None;
         }
 
         self.samples = samples;
@@ -293,9 +358,11 @@ fn soft_limit(x: f32) -> f32 {
     }
 }
 
+#[derive(Clone)]
 pub struct AudioEngine {
     cmd_tx: Sender<AudioCommand>,
     state: Arc<Mutex<AudioState>>,
+    shared: Arc<Mutex<SharedBuffer>>,
 }
 
 impl AudioEngine {
@@ -306,20 +373,25 @@ impl AudioEngine {
     ) -> Self {
         let (cmd_tx, cmd_rx) = unbounded::<AudioCommand>();
         let state = Arc::new(Mutex::new(AudioState::default()));
+        let shared = Arc::new(Mutex::new(SharedBuffer::new(48000, &initial_eq, initial_volume)));
 
         let state_clone = Arc::clone(&state);
+        let shared_clone = Arc::clone(&shared);
 
         thread::spawn(move || {
             run_audio_worker(
                 cmd_rx,
                 state_clone,
-                initial_eq,
-                initial_volume,
+                shared_clone,
                 initial_device,
             );
         });
 
-        Self { cmd_tx, state }
+        Self {
+            cmd_tx,
+            state,
+            shared,
+        }
     }
 
     pub fn send(&self, cmd: AudioCommand) {
@@ -328,6 +400,25 @@ impl AudioEngine {
 
     pub fn snapshot(&self) -> AudioState {
         self.state.lock().clone()
+    }
+
+    pub fn extract_pcm_window(&self, track_id: u64, from_tail: bool, max_secs: f32) -> Option<(u32, Vec<i16>)> {
+        let s = self.shared.lock();
+        if s.track_id != Some(track_id) || s.samples.len() < 8192 {
+            return None;
+        }
+        let sr = s.sample_rate.max(8000);
+        let max_samples = ((max_secs.clamp(4.0, 20.0) * sr as f32) as usize) * 2;
+        if from_tail {
+            if !s.fully_decoded && s.samples.len() < max_samples {
+                return None;
+            }
+            let start = s.samples.len().saturating_sub(max_samples) & !1;
+            Some((sr, s.samples[start..].to_vec()))
+        } else {
+            let end = s.samples.len().min(max_samples) & !1;
+            Some((sr, s.samples[..end].to_vec()))
+        }
     }
 
     pub fn clear_finished(&self) {
@@ -448,6 +539,7 @@ fn seek_shared_buffer(s: &mut SharedBuffer, secs: f32) {
     s.outgoing = None;
     s.fade_in_pos_frames = 0;
     s.fade_in_total_frames = 0;
+    s.fade_in_filters = None;
 }
 
 fn fill_output_f32(out: &mut [f32], out_channels: usize, shared_arc: &Arc<Mutex<SharedBuffer>>) {
@@ -484,21 +576,44 @@ fn fill_output_f32(out: &mut [f32], out_channels: usize, shared_arc: &Arc<Mutex<
         if s.fade_in_total_frames > 0 && s.fade_in_pos_frames < s.fade_in_total_frames {
             let t = (s.fade_in_pos_frames as f32) / (s.fade_in_total_frames as f32);
             let (_, in_gain) = s.crossfade_curve.gains(t);
+            if let Some(ref mut flt) = s.fade_in_filters {
+                let hp_l = flt.hp_l.run(l);
+                let hp_r = flt.hp_r.run(r);
+                // Smoothly swap in low end around midpoint instead of double-stacking bass
+                let hp_mix = (1.0 - (t / 0.55)).clamp(0.0, 1.0);
+                l = l * (1.0 - hp_mix) + hp_l * hp_mix;
+                r = r * (1.0 - hp_mix) + hp_r * hp_mix;
+            }
             l *= in_gain;
             r *= in_gain;
             s.fade_in_pos_frames += 1;
             if s.fade_in_pos_frames >= s.fade_in_total_frames {
                 s.fade_in_total_frames = 0;
+                s.fade_in_filters = None;
             }
         }
 
         if let Some(ref mut deck) = s.outgoing {
             if deck.cursor + 1 < deck.samples.len() && deck.fade_pos_frames < deck.fade_total_frames
             {
-                let out_l = (deck.samples[deck.cursor] as f32) * (1.0 / 32768.0);
-                let out_r = (deck.samples[deck.cursor + 1] as f32) * (1.0 / 32768.0);
+                let mut out_l = (deck.samples[deck.cursor] as f32) * (1.0 / 32768.0);
+                let mut out_r = (deck.samples[deck.cursor + 1] as f32) * (1.0 / 32768.0);
                 let t = (deck.fade_pos_frames as f32) / (deck.fade_total_frames.max(1) as f32);
                 let (out_gain, _) = deck.curve.gains(t);
+                if let Some(ref mut flt) = deck.eq_filters {
+                    let hp_l = flt.hp_l.run(out_l);
+                    let hp_r = flt.hp_r.run(out_r);
+                    let hp_mix = ((t - 0.32) / 0.40).clamp(0.0, 1.0);
+                    out_l = out_l * (1.0 - hp_mix) + hp_l * hp_mix;
+                    out_r = out_r * (1.0 - hp_mix) + hp_r * hp_mix;
+                    if deck.mix_style == CrossfadeMixStyle::VocalAwareEq {
+                        let dipped_l = flt.mid_dip_l.run(out_l);
+                        let dipped_r = flt.mid_dip_r.run(out_r);
+                        let dip_mix = (t * 1.4).clamp(0.0, 1.0);
+                        out_l = out_l * (1.0 - dip_mix) + dipped_l * dip_mix;
+                        out_r = out_r * (1.0 - dip_mix) + dipped_r * dip_mix;
+                    }
+                }
                 l += out_l * out_gain;
                 r += out_r * out_gain;
                 deck.cursor += 2;
@@ -574,11 +689,9 @@ fn should_trigger_auto_crossfade(
 fn run_audio_worker(
     cmd_rx: Receiver<AudioCommand>,
     state: Arc<Mutex<AudioState>>,
-    initial_eq: EqSettings,
-    initial_volume: f32,
+    shared: Arc<Mutex<SharedBuffer>>,
     initial_device: Option<String>,
 ) {
-    let shared = Arc::new(Mutex::new(SharedBuffer::new(48000, &initial_eq, initial_volume)));
     let mut selected_device = initial_device;
     let mut active_device_name = String::new();
     let mut stream_holder: Option<Stream> =
@@ -611,6 +724,7 @@ fn run_audio_worker(
                     resolved,
                     expected_duration_secs,
                     fade_secs,
+                    mix_style,
                 } => {
                     let my_gen = load_gen.fetch_add(1, Ordering::SeqCst) + 1;
                     cancel_flag.store(true, Ordering::SeqCst);
@@ -627,6 +741,7 @@ fn run_audio_worker(
                             s.outgoing = None;
                             s.fade_in_pos_frames = 0;
                             s.fade_in_total_frames = 0;
+                            s.fade_in_filters = None;
                             s.samples.clear();
                             s.samples.shrink_to_fit();
                             s.cursor = 0;
@@ -673,6 +788,7 @@ fn run_audio_worker(
                             resolved,
                             exp_dur,
                             actual_fade,
+                            mix_style,
                             &http_loader,
                             &shared_loader,
                             &state_loader,
@@ -711,6 +827,7 @@ fn run_audio_worker(
                     s.outgoing = None;
                     s.fade_in_pos_frames = 0;
                     s.fade_in_total_frames = 0;
+                    s.fade_in_filters = None;
                     s.samples.clear();
                     s.samples.shrink_to_fit();
                     s.cursor = 0;
@@ -890,6 +1007,7 @@ fn load_and_decode_track(
     resolved: ResolvedAudio,
     expected_duration_secs: f32,
     fade_secs: f32,
+    mix_style: CrossfadeMixStyle,
     http: &Client,
     shared: &Arc<Mutex<SharedBuffer>>,
     state: &Arc<Mutex<AudioState>>,
@@ -929,6 +1047,7 @@ fn load_and_decode_track(
                     decoded,
                     true,
                     fade_secs,
+                    mix_style,
                 );
             }
             let mut st = state.lock();
@@ -991,6 +1110,7 @@ fn load_and_decode_track(
                                     std::mem::take(&mut mp3_init_pcm),
                                     false,
                                     fade_secs,
+                                    mix_style,
                                 );
                                 started = true;
                                 let buffering = s.cursor + 1 >= s.samples.len();
@@ -1034,6 +1154,7 @@ fn load_and_decode_track(
                                     pcm,
                                     false,
                                     fade_secs,
+                                    mix_style,
                                 );
                                 started = true;
                                 let buffering = s.cursor + 1 >= s.samples.len();
@@ -1070,6 +1191,7 @@ fn load_and_decode_track(
                         pcm,
                         true,
                         fade_secs,
+                        mix_style,
                     );
                     let mut st = state.lock();
                     st.is_loading = false;
@@ -1096,6 +1218,7 @@ fn load_and_decode_track(
                         std::mem::take(&mut mp3_init_pcm),
                         true,
                         fade_secs,
+                        mix_style,
                     );
                     let mut st = state.lock();
                     st.is_loading = false;
@@ -1407,9 +1530,9 @@ mod tests {
             let mut s = shared.lock();
             s.crossfade_curve = CrossfadeCurve::Linear;
             // Old track: constant +16384 (~0.5) for 8000 frames (1.0s at 8kHz)
-            s.install_new_track_pcm(1, 1, 1.0, vec![16384; 8000 * 2], true, 0.0);
+            s.install_new_track_pcm(1, 1, 1.0, vec![16384; 8000 * 2], true, 0.0, CrossfadeMixStyle::Standard);
             // Crossfade over 0.25s (= 2000 frames at 8kHz) into new track constant +8192 (~0.25)
-            s.install_new_track_pcm(2, 2, 1.0, vec![8192; 8000 * 2], true, 0.25);
+            s.install_new_track_pcm(2, 2, 1.0, vec![8192; 8000 * 2], true, 0.25, CrossfadeMixStyle::Standard);
             assert!(s.outgoing.is_some());
             assert_eq!(s.fade_in_total_frames, 2000);
         }
@@ -1424,5 +1547,29 @@ mod tests {
         fill_output_f32(&mut buf, 2, &shared);
         assert!(shared.lock().outgoing.is_none());
         assert_eq!(shared.lock().fade_in_total_frames, 0);
+    }
+
+    #[test]
+    fn smart_eq_bass_swap_and_vocal_dip_blend_cleanly() {
+        let eq = EqSettings {
+            enabled: false,
+            ..EqSettings::default()
+        };
+        let shared = Arc::new(Mutex::new(SharedBuffer::new(44100, &eq, 1.0)));
+        {
+            let mut s = shared.lock();
+            s.crossfade_curve = CrossfadeCurve::EqualPower;
+            s.install_new_track_pcm(1, 1, 1.0, vec![12000; 44100 * 2], true, 0.0, CrossfadeMixStyle::Standard);
+            s.install_new_track_pcm(2, 2, 1.0, vec![10000; 44100 * 2], true, 0.5, CrossfadeMixStyle::VocalAwareEq);
+            assert!(s.outgoing.is_some());
+            assert!(s.fade_in_filters.is_some());
+        }
+
+        let mut buf = vec![0.0_f32; 12000 * 2];
+        fill_output_f32(&mut buf, 2, &shared);
+        assert!(buf.iter().all(|v| v.is_finite()));
+        fill_output_f32(&mut buf, 2, &shared);
+        assert!(shared.lock().outgoing.is_none());
+        assert!(shared.lock().fade_in_filters.is_none());
     }
 }
